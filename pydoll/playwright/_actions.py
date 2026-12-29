@@ -643,7 +643,7 @@ class Actions:
     async def set_input_files(
         self,
         resolver: Resolver,
-        files: str | Path | FilePayload | Sequence[str | Path] | Sequence[FilePayload],
+        files: str | Path | FilePayload | Sequence[str | Path | FilePayload],
         *,
         timeout: float | None = None,
     ) -> None:

@@ -199,6 +199,11 @@ class TestActions:
         assert await page.text_content('#file-result') == 'one.txt'
         await page.locator('#file-input-multi').set_input_files([file_one, {'name': 'two.txt', 'mimeType': 'text/plain', 'buffer': b'2'}])
         assert await page.text_content('#file-result') == 'one.txt,two.txt'
+        await page.locator('#file-input').set_input_files({'name': 'raw.bin', 'buffer': b'\x00'})
+        assert await page.text_content('#file-result') == 'raw.bin'
+        assert await page.eval_on_selector('#file-input', 'el => el.files[0].type') == (
+            'application/octet-stream'
+        )
         with pytest.raises(Error, match='File not found'):
             await page.set_input_files('#file-input', tmp_path / 'missing.txt', timeout=500)
 

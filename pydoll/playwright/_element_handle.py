@@ -249,7 +249,7 @@ class ElementHandle(JSHandle):
 
     async def set_input_files(
         self,
-        files: str | Path | FilePayload | Sequence[str | Path] | Sequence[FilePayload],
+        files: str | Path | FilePayload | Sequence[str | Path | FilePayload],
         timeout: float | None = None,
     ) -> None:
         await self._frame._actions.set_input_files(self._resolver(), files, timeout=timeout)
