@@ -1587,11 +1587,11 @@ class Tab(SyncBase[_TabImpl]):
         return mapping.from_impl(self._impl.expect_file_chooser(files=mapping.to_impl(files)))
 
     def expect_cloudflare_turnstile(self, time_to_wait_captcha: float=5) -> AbstractContextManager[None]:
-        """
-        Handle the Cloudflare Turnstile widget if it appears while the block runs.
+        """Handle the first page load in the block and finish all work before exit.
 
         Args:
-            time_to_wait_captcha: Timeout for captcha detection (default 5s).
+            time_to_wait_captcha: Seconds to allow for the interaction. On normal
+                exit, wait at most this long even if no page load ever arrives.
         """
         return mapping.from_impl(self._impl.expect_cloudflare_turnstile(time_to_wait_captcha=mapping.to_impl(time_to_wait_captcha)))
 

@@ -222,7 +222,7 @@ async def test_expect_cloudflare_turnstile_listens_only_while_its_block_runs(fak
         assert fake_tab.page_events_enabled is True
         callbacks = fake_conn.callbacks_for('Page.loadEventFired')
         assert len(callbacks) == 1
-        await callbacks[0]({'method': 'Page.loadEventFired', 'params': {}})
+        callbacks[0]({'method': 'Page.loadEventFired', 'params': {}})
     assert fake_conn.callbacks_for('Page.loadEventFired') == []
     assert fake_tab.page_events_enabled is False
 
