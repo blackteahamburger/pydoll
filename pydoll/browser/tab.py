@@ -1150,10 +1150,9 @@ class Tab(FindElementsMixin):
             frame = event['params']['frame']
             if frame.get('parentId'):
                 return
-            if matches is not None and not matches(frame.get('url', '')):
-                return
-            if not navigated.done():
-                navigated.set_result(frame.get('url', ''))
+            url = frame.get('url', '')
+            if _matches_url(navigated, matches, url):
+                navigated.set_result(url)
 
         def on_loaded(event: dict) -> None:
             if navigated.done():
@@ -1169,8 +1168,8 @@ class Tab(FindElementsMixin):
         try:
             yield
             deadline = loop.time() + timeout
+            await _wait_for_match(navigated, timeout, 'a navigation')
             try:
-                await asyncio.wait_for(navigated, timeout)
                 await asyncio.wait_for(loaded.wait(), max(deadline - loop.time(), 0))
             except asyncio.TimeoutError:
                 raise WaitTimeout(f'Timed out after {timeout}s waiting for a navigation')
@@ -1208,7 +1207,7 @@ class Tab(FindElementsMixin):
 
         def on_request(event: dict) -> None:
             request = event['params']['request']
-            if not seen.done() and matches(request['url']):
+            if _matches_url(seen, matches, request['url']):
                 seen.set_result(event['params'])
 
         owns_network_events = not self._network_events_enabled
@@ -1218,11 +1217,7 @@ class Tab(FindElementsMixin):
         handle = RequestHandle()
         try:
             yield handle
-            try:
-                params = await asyncio.wait_for(seen, timeout)
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a request to {url!r}')
-            handle._fill(params)
+            handle._fill(await _wait_for_match(seen, timeout, f'a request to {url!r}'))
         finally:
             with contextlib.suppress(Exception):
                 await self.remove_callback(callback_id)
@@ -1261,7 +1256,7 @@ class Tab(FindElementsMixin):
 
         def on_response(event: dict) -> None:
             params = event['params']
-            if not received.done() and matches(params['response']['url']):
+            if _matches_url(received, matches, params['response']['url']):
                 captured.append(params)
                 received.set_result(params)
 
@@ -1289,11 +1284,13 @@ class Tab(FindElementsMixin):
         handle = ResponseHandle()
         try:
             yield handle
+            description = f'a response from {url!r}'
+            deadline = loop.time() + timeout
+            params = await _wait_for_match(received, timeout, description)
             try:
-                params = await asyncio.wait_for(received, timeout)
-                completed = await asyncio.wait_for(finished, timeout)
+                completed = await asyncio.wait_for(finished, max(deadline - loop.time(), 0))
             except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a response from {url!r}')
+                raise WaitTimeout(f'Timed out after {timeout}s waiting for {description}')
             body: bytes | None = None
             if completed and int(params['response'].get('status', 0)) in _BODILESS_STATUSES:
                 body = b''
@@ -2382,6 +2379,37 @@ class DownloadHandle:
 _SUCCESS_STATUSES = range(200, 300)
 _BODILESS_STATUSES = frozenset({204, 205, 304})
 _FALSY_UNSERIALIZABLE = frozenset({'NaN', '-0', '0n'})
+
+
+_Match = TypeVar('_Match')
+
+
+async def _wait_for_match(
+    future: asyncio.Future[_Match], timeout: float, description: str
+) -> _Match:
+    # A predicate can raise TimeoutError itself. Only translate expiry of our wait.
+    if not future.done():
+        await asyncio.wait({future}, timeout=timeout)
+    if not future.done():
+        raise WaitTimeout(f'Timed out after {timeout}s waiting for {description}')
+    return future.result()
+
+
+def _matches_url(
+    waiting: asyncio.Future[Any], matches: Callable[[str], bool] | None, url: str
+) -> bool:
+    """Pass predicate errors to the waiting caller, outside the event dispatcher."""
+    if waiting.done():
+        return False
+    try:
+        return matches is None or matches(url)
+    except asyncio.CancelledError:
+        waiting.cancel()
+    except Exception as error:
+        waiting.set_exception(error)
+        # The body may itself fail before the context gets to await this future.
+        waiting.exception()
+    return False
 
 
 def _remote_object_is_truthy(remote: RemoteObject) -> bool:

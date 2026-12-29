@@ -6,11 +6,12 @@ same three forms:
 - a string with globs: ``*`` matches within one path segment, ``**`` matches
   across segments, ``{a,b}`` matches either alternative;
 - a compiled ``re.Pattern``, searched anywhere in the URL;
-- a callable that receives the URL and returns whether it matches.
+- a synchronous callable that receives the URL and returns whether it matches.
 """
 
 from __future__ import annotations
 
+import inspect
 import re
 from typing import Callable, Pattern
 
@@ -77,7 +78,20 @@ def url_matcher(pattern: UrlPattern) -> Callable[[str], bool]:
         return lambda url: compiled.search(url) is not None
     if callable(pattern):
         predicate = pattern
-        return lambda url: bool(predicate(url))
+        if inspect.iscoroutinefunction(predicate) or inspect.iscoroutinefunction(
+            getattr(predicate, '__call__', None)
+        ):
+            raise TypeError('URL predicates must be synchronous')
+
+        def matches(url: str) -> bool:
+            result = predicate(url)
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise TypeError('URL predicates must be synchronous')
+            return bool(result)
+
+        return matches
     raise TypeError(
         f'A URL pattern must be a str, a re.Pattern or a callable, not {type(pattern)!r}'
     )
