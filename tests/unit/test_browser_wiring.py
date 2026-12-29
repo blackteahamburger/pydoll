@@ -263,3 +263,8 @@ async def test_deleting_a_context_forgets_only_its_tabs_and_closes_their_connect
     assert fake_conn.last_command(TargetMethod.DISPOSE_BROWSER_CONTEXT)['params'] == {
         'browserContextId': 'ctx-1'
     }
+
+
+def test_default_arguments_require_initialized_options():
+    with pytest.raises(InvalidOptionsObject):
+        ChromiumOptionsManager().add_default_arguments()

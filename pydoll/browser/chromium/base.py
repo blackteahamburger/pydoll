@@ -1420,7 +1420,8 @@ class Browser(ABC):  # noqa: PLR0904
             ))
         return sanitized, creds
 
+    @staticmethod
     @abstractmethod
-    def _get_default_binary_location(self) -> str:
+    def _get_default_binary_location() -> str:
         """Get default browser executable path (implemented by subclasses)."""
         pass

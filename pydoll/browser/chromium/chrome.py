@@ -34,7 +34,7 @@ class Chrome(Browser):
         super().__init__(options_manager, connection_port)
 
     @staticmethod
-    def _get_default_binary_location():
+    def _get_default_binary_location() -> str:
         """
         Get default Chrome executable path based on OS.
 
