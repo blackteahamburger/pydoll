@@ -17,7 +17,7 @@ from importlib import resources
 @cache
 def engine_source() -> str:
     """Return the engine expression source, read once from package data."""
-    return resources.files(__package__).joinpath('engine.js').read_text(encoding='utf-8')
+    return resources.files(__name__).joinpath('engine.js').read_text(encoding='utf-8')
 
 
 def engine_call(body: str) -> str:
