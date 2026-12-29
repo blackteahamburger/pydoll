@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import logging
 import time
+from functools import partial
 from typing import Any, Awaitable, Callable, Coroutine, Generic, TypeAlias, TypeVar
 
 from pydoll.playwright._errors import TimeoutError
@@ -66,6 +67,65 @@ class EventEmitter:
                     asyncio.ensure_future(_log_failure(result, event))
             except Exception:
                 logger.exception(f'Listener for {event!r} raised')
+
+    def _expect_event(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        event: str,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None,
+        timeout: float | None,
+        ready: Awaitable[None] | None = None,
+    ) -> EventContextManager[Any]:
+        """Listen immediately, including when the action emits before the next loop turn."""
+        deadline = Deadline(timeout)
+        future = create_future(loop)
+        finished: asyncio.Future[None] = loop.create_future()
+        pending: set[asyncio.Future[bool]] = set()
+
+        def checked(value: Any, check: asyncio.Future[bool]) -> None:
+            pending.discard(check)
+            if check.cancelled():
+                future.cancel()
+            elif (error := check.exception()) is not None:
+                if not future.done():
+                    future.set_exception(error)
+            elif not future.done() and check.result():
+                future.set_result(value)
+
+        def listener(value: Any = None, *_: Any) -> None:
+            if future.done():
+                return
+            try:
+                matched = True if predicate is None else predicate(value)
+                if inspect.isawaitable(matched):
+                    check = asyncio.ensure_future(matched)
+                    pending.add(check)
+                    check.add_done_callback(partial(checked, value))
+                elif matched and not future.done():
+                    future.set_result(value)
+            except asyncio.CancelledError:
+                future.cancel()
+            except Exception as error:
+                if not future.done():
+                    future.set_exception(error)
+
+        async def guard() -> None:
+            try:
+                await asyncio.wait({future}, timeout=deadline.remaining_seconds())
+                if not future.done():
+                    future.set_exception(deadline.error(f'waiting for event "{event}"'))
+            finally:
+                self.remove_listener(event, listener)
+                for check in pending:
+                    check.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                if not finished.done():
+                    finished.set_result(None)
+
+        self.on(event, listener)
+        schedule(loop, guard())
+        return EventContextManager(future, ready=ready, finished=finished)
 
 
 async def _log_failure(awaitable: Awaitable[Any], event: str) -> None:
@@ -132,20 +192,41 @@ class EventContextManager(Generic[T]):
     can hear it.
     """
 
-    def __init__(self, future: asyncio.Future[T], ready: Awaitable[None] | None = None) -> None:
+    def __init__(
+        self,
+        future: asyncio.Future[T],
+        ready: Awaitable[None] | None = None,
+        finished: asyncio.Future[None] | None = None,
+    ) -> None:
         self._info = EventInfo(future)
         self._ready = ready
+        self._finished = finished
 
     async def __aenter__(self) -> EventInfo[T]:
         if self._ready is not None:
-            await self._ready
+            try:
+                await asyncio.shield(self._ready)
+            except BaseException:
+                await self._abort()
+                raise
         return self._info
+
+    async def _abort(self) -> None:
+        future = self._info._future
+        if not future.cancel() and not future.cancelled():
+            future.exception()  # Preserve the error from the context body or source.
+        if self._finished is not None:
+            await self._finished
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if exc is not None:
-            self._info._future.cancel()
+            await self._abort()
             return
-        await self._info._future
+        try:
+            await self._info._future
+        finally:
+            if self._finished is not None:
+                await self._finished
 
 
 async def wait_for(
