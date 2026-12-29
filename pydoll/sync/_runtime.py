@@ -22,9 +22,10 @@ import logging
 import os
 import threading
 import weakref
-from typing import Any, Callable, Coroutine, Generic, TypeVar
+from typing import Any, Awaitable, Callable, Generic, TypeVar
 
 T = TypeVar('T')
+ImplT = TypeVar('ImplT')
 
 logger = logging.getLogger(__name__)
 
@@ -92,9 +93,7 @@ class EventLoopThread:
         self._loop.call_soon(self._ready.set)
         self._loop.run_forever()
 
-    def run(
-        self, awaitable: Coroutine[Any, Any, T] | asyncio.Future[T], timeout: float | None = None
-    ) -> T:
+    def run(self, awaitable: Awaitable[T], timeout: float | None = None) -> T:
         """Run a coroutine on the loop from another thread and wait for its result."""
         if self._closed:
             if inspect.iscoroutine(awaitable):
@@ -183,12 +182,22 @@ def _log_callback_failure(future: asyncio.Future[object], name: str) -> None:
         logger.error('Sync callback %s raised', name, exc_info=error)
 
 
-async def _await(awaitable: Any) -> Any:
+async def _await(awaitable: Awaitable[T]) -> T:
     return await awaitable
 
 
-def run_sync(awaitable: Any, timeout: float | None = None) -> Any:
-    """Run an awaitable on the shared loop and block for its result."""
+def run_sync(awaitable: Awaitable[T], timeout: float | None = None) -> T:
+    """Run an awaitable on PyDoll's sync loop and return its result unchanged.
+
+    Pass an async extension the underlying object, for example
+    ``run_sync(describe(tab.impl))``. Exceptions propagate to the caller.
+    A timeout in seconds requests cancellation and raises
+    ``concurrent.futures.TimeoutError``.
+    If the caller must wait for cleanup, put the deadline inside the coroutine.
+
+    Raises:
+        SyncError: Called on the thread running PyDoll's sync loop.
+    """
     return EventLoopThread.instance().run(awaitable, timeout)
 
 
@@ -346,10 +355,10 @@ class Mapping:
 mapping = Mapping()
 
 
-class SyncBase:
+class SyncBase(Generic[ImplT]):
     """Base of every generated facade: holds the implementation object."""
 
-    def __init__(self, impl: Any) -> None:
+    def __init__(self, impl: ImplT) -> None:
         self._impl = impl
         mapping._cache[id(impl)] = self
 
@@ -361,8 +370,8 @@ class SyncBase:
         return facade
 
     @property
-    def impl(self) -> Any:
-        """The underlying asynchronous object."""
+    def impl(self) -> ImplT:
+        """The underlying async object for use on the PyDoll loop via run_sync()."""
         return self._impl
 
     def _run(self, awaitable: Any) -> Any:

@@ -160,6 +160,26 @@ Once the shape is comfortable, these features are `gather` and callbacks at work
 - **Network interception:** watch and modify requests while your script keeps going. See [Network monitoring](../guides/network-monitoring.md).
 - **Event callbacks:** run a function the moment a page or network event fires. See [Events](../guides/events.md).
 
+## Run an async extension from the sync API
+
+Pass the underlying async object, such as `tab.impl`, to an extension and run it on the same PyDoll loop with `run_sync()`.
+
+```python
+from pydoll import Tab
+from pydoll.sync import Chrome, run_sync
+
+
+async def describe(tab: Tab) -> tuple[str, str]:
+    return await tab.title(), await tab.current_url()
+
+
+with Chrome() as browser:
+    tab = browser.start()
+    print(run_sync(describe(tab.impl)))
+```
+
+The result is returned unchanged, including any async objects. Exceptions propagate. The optional `timeout` in seconds requests cancellation. Put the deadline inside the coroutine if cleanup must finish before returning. On the PyDoll loop itself, await the coroutine directly.
+
 ## What's next
 
 - [Installation](../getting-started.md): install Pydoll and run your first script.

@@ -160,6 +160,26 @@ main()   # nothing happens; this just creates a coroutine
 - **网络拦截：** 在脚本继续运行的同时监视并修改请求。参见 [Network monitoring](../guides/network-monitoring.md)。
 - **事件回调：** 在页面或网络事件触发的那一刻运行一个函数。参见 [Events](../guides/events.md)。
 
+## 在同步 API 中运行异步扩展
+
+将 `tab.impl` 等底层异步对象传给扩展，再通过 `run_sync()` 在 PyDoll 原有的事件循环中执行。
+
+```python
+from pydoll import Tab
+from pydoll.sync import Chrome, run_sync
+
+
+async def describe(tab: Tab) -> tuple[str, str]:
+    return await tab.title(), await tab.current_url()
+
+
+with Chrome() as browser:
+    tab = browser.start()
+    print(run_sync(describe(tab.impl)))
+```
+
+返回值会原样传回，包括异步对象。异常会向调用方传播。可选的 `timeout` 以秒为单位，超时时请求取消任务。如需等待清理结束，请在协程内设置超时。在 PyDoll 事件循环中应直接使用 `await`。
+
 ## 下一步
 
 - [Installation](../getting-started.md)：安装 Pydoll 并运行你的第一个脚本。

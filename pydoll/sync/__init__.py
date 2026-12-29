@@ -41,7 +41,7 @@ from pydoll.sync._generated import (
     Tab,
     WebElement,
 )
-from pydoll.sync._runtime import SyncError
+from pydoll.sync._runtime import SyncError, run_sync
 
 __all__ = [
     'Chrome',
@@ -65,4 +65,5 @@ __all__ = [
     'SyncError',
     'Tab',
     'WebElement',
+    'run_sync',
 ]
