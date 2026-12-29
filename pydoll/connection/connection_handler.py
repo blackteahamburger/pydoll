@@ -206,16 +206,22 @@ class ConnectionHandler:
         for command in commands:
             self._crash_manager.check(command)
 
+    def _register_command(self, command: Command) -> tuple[int, asyncio.Future[str]]:
+        """Keep the assigned ID with its future even if the caller reuses the command."""
+        future = self._command_manager.create_command_future(command)
+        assert 'id' in command
+        return command['id'], future
+
     async def _send_command(
         self, command: Command[T_CommandParams, T_CommandResponse], timeout: float
     ) -> T_CommandResponse:
-        future = self._command_manager.create_command_future(command)
+        command_id, future = self._register_command(command)
         try:
             command_str = json.dumps(command)
             ws = self._current_connection()
             logger.debug(
                 'Sending command: id=%s, method=%s, timeout=%ss',
-                command.get('id'),
+                command_id,
                 command.get('method'),
                 timeout,
             )
@@ -223,26 +229,26 @@ class ConnectionHandler:
             await ws.send(command_str)
             response: str = await asyncio.wait_for(future, timeout)
             elapsed = asyncio.get_running_loop().time() - start
-            logger.debug('Command completed: id=%s in %.3fs', command.get('id'), elapsed)
+            logger.debug('Command completed: id=%s in %.3fs', command_id, elapsed)
             response_data = json.loads(response)
             self._raise_if_failed(command, response_data)
             self._domains_manager.record(command)
             self._crash_manager.observe_answer(command, response_data)
             return response_data
         except asyncio.TimeoutError:
-            self._command_manager.remove_pending_command(command['id'], future)
+            self._command_manager.remove_pending_command(command_id, future)
             logger.error(
-                f'Command timeout: id={command.get("id")}, method={command.get("method")}, '
+                f'Command timeout: id={command_id}, method={command.get("method")}, '
                 f'timeout={timeout}s'
             )
             raise CommandExecutionTimeout()
         except websockets.ConnectionClosed:
-            self._command_manager.remove_pending_command(command['id'], future)
+            self._command_manager.remove_pending_command(command_id, future)
             await self._handle_connection_loss()
-            logger.warning(f'WebSocket connection closed during command: id={command.get("id")}')
+            logger.warning(f'WebSocket connection closed during command: id={command_id}')
             raise WebSocketConnectionClosed()
         except BaseException:
-            self._command_manager.remove_pending_command(command['id'], future)
+            self._command_manager.remove_pending_command(command_id, future)
             raise
 
     def _current_connection(self) -> ClientConnection:
@@ -271,22 +277,22 @@ class ConnectionHandler:
             TargetCrashed: If the target's renderer crashed and the command needs it.
         """
         await self._prepare_to_send((command,))
-        future = self._command_manager.create_command_future(command)
+        command_id, future = self._register_command(command)
         future.add_done_callback(lambda done: self._log_discarded_answer(command, done))
         logger.debug(
             'Sending command without waiting: id=%s, method=%s',
-            command.get('id'),
+            command_id,
             command.get('method'),
         )
         try:
             payload = json.dumps(command)
             await self._current_connection().send(payload)
         except websockets.ConnectionClosed:
-            self._command_manager.remove_pending_command(command['id'], future)
+            self._command_manager.remove_pending_command(command_id, future)
             await self._handle_connection_loss()
             raise WebSocketConnectionClosed()
         except BaseException:
-            self._command_manager.remove_pending_command(command['id'], future)
+            self._command_manager.remove_pending_command(command_id, future)
             raise
 
     async def _restore_enabled_domains(self) -> list[asyncio.Future]:
@@ -309,12 +315,12 @@ class ConnectionHandler:
         answers = []
         for enable in missing:
             logger.info('Enabling %s again on the new session', enable['method'])
-            future = self._command_manager.create_command_future(enable)
+            command_id, future = self._register_command(enable)
             future.add_done_callback(partial(self._forget_if_rejected, enable))
             try:
                 await self._current_connection().send(json.dumps(enable))
             except BaseException:
-                self._command_manager.remove_pending_command(enable['id'], future)
+                self._command_manager.remove_pending_command(command_id, future)
                 raise
             answers.append(future)
         return answers
@@ -400,29 +406,32 @@ class ConnectionHandler:
         if not commands:
             return []
         await self._prepare_to_send(commands)
-        futures = [self._command_manager.create_command_future(command) for command in commands]
+        # Each occurrence must retain its own ID until its payload has been serialized.
+        commands = [command.copy() for command in commands]
+        pending = [self._register_command(command) for command in commands]
         try:
             payloads = [json.dumps(command) for command in commands]
             ws = self._current_connection()
             for payload in payloads:
                 await ws.send(payload)
-            responses: list[str] = await asyncio.wait_for(asyncio.gather(*futures), timeout)
+            answers = asyncio.gather(*(future for _, future in pending))
+            responses = await asyncio.wait_for(answers, timeout)
         except asyncio.TimeoutError:
-            self._forget_batch(commands, futures)
+            self._forget_batch(pending)
             logger.error('Batch of %d commands timed out after %ss', len(commands), timeout)
             raise CommandExecutionTimeout()
         except websockets.ConnectionClosed:
-            self._forget_batch(commands, futures)
+            self._forget_batch(pending)
             await self._handle_connection_loss()
             raise WebSocketConnectionClosed()
         except BaseException:
-            self._forget_batch(commands, futures)
+            self._forget_batch(pending)
             raise
         return self._batch_results(commands, responses)
 
-    def _forget_batch(self, commands: Sequence[Command], futures: list[asyncio.Future]) -> None:
-        for command, future in zip(commands, futures):
-            self._command_manager.remove_pending_command(command['id'], future)
+    def _forget_batch(self, pending: list[tuple[int, asyncio.Future[str]]]) -> None:
+        for command_id, future in pending:
+            self._command_manager.remove_pending_command(command_id, future)
 
     def _batch_results(
         self,
@@ -596,11 +605,13 @@ class ConnectionHandler:
         self._ws_connection = None
         self._domains_manager.reset_session()
 
-    async def _resolve_ws_address(self):
+    async def _resolve_ws_address(self) -> str:
         """Determine correct WebSocket address based on page ID."""
         if self._ws_address:
             logger.debug('Using provided WebSocket address')
             return self._ws_address
+        if self._connection_port is None:
+            raise ConnectionFailed('Provide a ws_address or connection_port')
         if not self._page_id:
             resolved = await self._ws_address_resolver(self._connection_port)
             logger.debug('Resolved browser-level WebSocket address: %s', resolved)

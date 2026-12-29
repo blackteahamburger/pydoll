@@ -1311,3 +1311,28 @@ async def test_ping_reports_false_when_the_peer_never_answers_the_ping(cdp_serve
         assert asyncio.get_running_loop().time() - started < 2
     finally:
         await handler.close()
+
+
+@pytest.mark.asyncio
+async def test_repeated_command_in_a_batch_gets_distinct_ids(cdp_server):
+    handler = ConnectionHandler(ws_address=cdp_server.ws_address)
+    command = {'method': BrowserMethod.GET_VERSION}
+    try:
+        answers = await handler.execute_commands([command, command], timeout=1)
+        assert not handler._command_manager._pending_commands
+    finally:
+        await handler.close()
+    ids = [item['id'] for item in cdp_server.received_commands]
+    assert len(set(ids)) == 2
+    assert [answer['id'] for answer in answers] == ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('page_id', [None, 'test'])
+async def test_connect_without_an_endpoint_is_rejected(page_id):
+    handler = ConnectionHandler(page_id=page_id)
+    try:
+        with pytest.raises(ConnectionFailed, match='connection_port'):
+            await handler.execute_command({'method': BrowserMethod.GET_VERSION})
+    finally:
+        await handler.close()
