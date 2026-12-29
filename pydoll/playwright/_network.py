@@ -8,10 +8,9 @@ import inspect
 import json
 import logging
 import mimetypes
-import re
 from json import dumps as json_dumps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import parse_qs
 
 from pydoll.commands import NetworkCommands
@@ -764,50 +763,6 @@ def make_entry(
     url: URLMatch, handler: RouteHandler, times: int | None, base_url: str | None
 ) -> RouteEntry:
     return RouteEntry(URLMatcher(url, base_url), handler, times)
-
-
-async def wait_for_matching(
-    page: Page,
-    event: str,
-    matcher: URLMatch | Callable[[Any], bool | Awaitable[bool]],
-    deadline: Deadline,
-) -> Any:
-    future: asyncio.Future[Any] = page._loop.create_future()
-    url_matcher: URLMatcher | None = None
-    predicate: Callable[[Any], bool | Awaitable[bool]] | None = None
-    if isinstance(matcher, (str, re.Pattern)):
-        url_matcher = URLMatcher(matcher, page.context._base_url)
-    else:
-        predicate = matcher
-
-    async def check(item: Any) -> None:
-        if future.done():
-            return
-        try:
-            if url_matcher is not None:
-                matched = url_matcher.matches(item.url)
-            elif predicate is not None:
-                outcome = predicate(item)
-                matched = await outcome if inspect.isawaitable(outcome) else bool(outcome)
-        except Exception as error:
-            future.set_exception(error)
-            return
-        if matched:
-            future.set_result(item)
-
-    def listener(item: Any) -> None:
-        asyncio.ensure_future(check(item))
-
-    page.on(event, listener)
-    try:
-        remaining = deadline.remaining_seconds()
-        return await (
-            asyncio.wait_for(future, timeout=remaining) if remaining is not None else future
-        )
-    except asyncio.TimeoutError:
-        raise deadline.error(f'waiting for {event}') from None
-    finally:
-        page.remove_listener(event, listener)
 
 
 def _lower_keys(headers: dict[str, str]) -> dict[str, str]:

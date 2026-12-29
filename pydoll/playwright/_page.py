@@ -25,8 +25,6 @@ from pydoll.playwright._events import (
     Deadline,
     EventContextManager,
     EventEmitter,
-    create_future,
-    schedule,
 )
 from pydoll.playwright._frame import Frame
 from pydoll.playwright._glob import URLMatch, URLMatcher
@@ -41,7 +39,6 @@ from pydoll.playwright._network import (
     RouteHandler,
     Router,
     make_entry,
-    wait_for_matching,
 )
 from pydoll.playwright._selectors import TextMatch
 from pydoll.protocol.emulation.types import MediaFeature
@@ -600,7 +597,7 @@ class Page(EventEmitter):
     async def wait_for_event(
         self,
         event: str,
-        predicate: Callable[[Any], Any] | None = None,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> Any:
         async with self.expect_event(event, predicate=predicate, timeout=timeout) as info:
@@ -610,94 +607,72 @@ class Page(EventEmitter):
     def expect_event(
         self,
         event: str,
-        predicate: Callable[[Any], Any] | None = None,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> EventContextManager[Any]:
-        deadline = Deadline(self._timeout(timeout))
-        future = create_future(self._loop)
-
-        def listener(*args: Any) -> None:
-            if future.done():
-                return
-            value = args[0] if args else None
-            try:
-                if predicate is not None and not predicate(value):
-                    return
-            except Exception as error:
-                future.set_exception(error)
-                return
-            future.set_result(value)
-
-        self.on(event, listener)
-
-        async def guard() -> None:
-            remaining = deadline.remaining_seconds()
-            try:
-                await asyncio.wait_for(
-                    asyncio.shield(future), timeout=remaining
-                ) if remaining is not None else await asyncio.shield(future)
-            except asyncio.TimeoutError:
-                if not future.done():
-                    future.set_exception(deadline.error(f'waiting for event "{event}"'))
-            except Exception:
-                pass
-            finally:
-                self.remove_listener(event, listener)
-
-        schedule(self._loop, guard())
-        return EventContextManager(future, ready=self._event_source_ready(event))
+        return self._expect_event(
+            self._loop, event, predicate, self._timeout(timeout), self._event_source_ready(event)
+        )
 
     def expect_console_message(
         self,
-        predicate: Callable[[ConsoleMessage], bool] | None = None,
+        predicate: Callable[[ConsoleMessage], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> EventContextManager[ConsoleMessage]:
         return self.expect_event('console', predicate=predicate, timeout=timeout)
 
     def expect_download(
         self,
-        predicate: Callable[[Download], bool] | None = None,
+        predicate: Callable[[Download], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> EventContextManager[Download]:
         return self.expect_event('download', predicate=predicate, timeout=timeout)
 
     def expect_file_chooser(
         self,
-        predicate: Callable[[FileChooser], bool] | None = None,
+        predicate: Callable[[FileChooser], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> EventContextManager[FileChooser]:
         return self.expect_event('filechooser', predicate=predicate, timeout=timeout)
 
     def expect_popup(
-        self, predicate: Callable[[Page], bool] | None = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Page], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Page]:
         return self.expect_event('popup', predicate=predicate, timeout=timeout)
 
     def expect_worker(
-        self, predicate: Any = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Any]:
         return self.expect_event('worker', predicate=predicate, timeout=timeout)
 
     def expect_websocket(
-        self, predicate: Any = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Any]:
         return self.expect_event('websocket', predicate=predicate, timeout=timeout)
 
     def expect_request(
         self,
-        url_or_predicate: URLMatch | Callable[[Request], Any],
+        url_or_predicate: str | re.Pattern[str] | Callable[[Request], bool | Awaitable[bool]],
         timeout: float | None = None,
     ) -> EventContextManager[Request]:
         return self._expect_network('request', url_or_predicate, timeout)
 
     def expect_request_finished(
-        self, predicate: Callable[[Request], Any] | None = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Request], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Request]:
         return self.expect_event('requestfinished', predicate=predicate, timeout=timeout)
 
     def expect_response(
         self,
-        url_or_predicate: URLMatch | Callable[[Response], Any],
+        url_or_predicate: str | re.Pattern[str] | Callable[[Response], bool | Awaitable[bool]],
         timeout: float | None = None,
     ) -> EventContextManager[Response]:
         return self._expect_network('response', url_or_predicate, timeout)
@@ -705,18 +680,10 @@ class Page(EventEmitter):
     def _expect_network(
         self, event: str, matcher: Any, timeout: float | None
     ) -> EventContextManager[Any]:
-        deadline = Deadline(self._timeout(timeout))
-        future = create_future(self._loop)
-
-        async def waiter() -> None:
-            try:
-                future.set_result(await wait_for_matching(self, event, matcher, deadline))
-            except Exception as error:
-                if not future.done():
-                    future.set_exception(error)
-
-        schedule(self._loop, waiter())
-        return EventContextManager(future)
+        if isinstance(matcher, (str, re.Pattern)):
+            url_matcher = URLMatcher(matcher, self.context._base_url)
+            return self.expect_event(event, lambda item: url_matcher.matches(item.url), timeout)
+        return self.expect_event(event, matcher, timeout)
 
     def expect_navigation(
         self,
