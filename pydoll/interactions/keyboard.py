@@ -104,12 +104,12 @@ class Keyboard:
         self._executor = executor
         self._timing = timing or TimingConfig()
         self._typo_config = typo_config or TypoConfig()
-        self._has_focus = hasattr(executor, 'focus')
 
     async def _ensure_focus(self):
         """Re-focus the executor element before a keystroke if it supports focus."""
-        if self._has_focus:
-            await self._executor.focus()
+        focus = getattr(self._executor, 'focus', None)
+        if focus is not None:
+            await focus()
 
     async def press(
         self,
