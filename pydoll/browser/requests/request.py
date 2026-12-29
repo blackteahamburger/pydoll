@@ -140,13 +140,15 @@ class Request:
             logger.error(f'Request failed: {exc}')
             raise HTTPError(f'Request failed: {str(exc)}') from exc
         else:
-            result_value = result['result']['result']['value']
+            result_value = result['result']['result'].get('value')
+            if not isinstance(result_value, dict):
+                raise HTTPError('Fetch did not return a response object')
             if 'error' in result_value:
                 raise HTTPError(f'Fetch error: {result_value["error"]}')
             received_headers = self._extract_received_headers()
             sent_headers = self._extract_sent_headers()
             cookies = self._extract_set_cookies()
-            return self._build_response(result, received_headers, sent_headers, cookies)
+            return self._build_response(result_value, received_headers, sent_headers, cookies)
         finally:
             await self._clear_callbacks()
 
@@ -390,13 +392,12 @@ class Request:
 
     @staticmethod
     def _build_response(
-        result: EvaluateResponse,
+        result_value: dict[str, Any],
         response_headers: list[HeaderEntry],
         request_headers: list[HeaderEntry],
         cookies: list[CookieParam],
     ) -> Response:
         """Build Response object from fetch result."""
-        result_value = result['result']['result']['value']
         logger.debug(f'Building response: result_value={result_value}')
         return Response(
             status_code=result_value['status'],
@@ -514,7 +515,9 @@ class Request:
         seen = set()
         logger.debug(f'Extracting headers from events: events={events}')
         for event in events:
-            params = event['params']
+            params = event.get('params')
+            if params is None:
+                continue
             for key, extractor in event_extractors.items():
                 if key in params:
                     extracted_headers = extractor(params)
@@ -627,6 +630,8 @@ class Request:
             f'response_extra_info_events={response_extra_info_events}'
         )
         for event in response_extra_info_events:
+            if 'params' not in event:
+                continue
             params = cast(ResponseReceivedExtraInfoEventParams, event['params'])
             headers = self._convert_dict_to_header_entries(params['headers'])
             logger.debug(f'Converting dictionary to header entries: headers={headers}')

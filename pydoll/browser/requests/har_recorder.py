@@ -139,7 +139,9 @@ class HarRecorder:
 
     def _on_request_will_be_sent(self, event: RequestWillBeSentEvent) -> None:
         """Handle Network.requestWillBeSent event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         request_data = params['request']
         resource_type = params.get('type', '')
@@ -164,7 +166,9 @@ class HarRecorder:
 
     def _on_request_extra_info(self, event: RequestWillBeSentExtraInfoEvent) -> None:
         """Handle Network.requestWillBeSentExtraInfo event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         pending = self._pending.get(request_id)
         if not pending:
@@ -177,7 +181,9 @@ class HarRecorder:
 
     def _on_response_received(self, event: ResponseReceivedEvent) -> None:
         """Handle Network.responseReceived event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         pending = self._pending.get(request_id)
         if not pending:
@@ -198,7 +204,9 @@ class HarRecorder:
 
     def _on_response_extra_info(self, event: ResponseReceivedExtraInfoEvent) -> None:
         """Handle Network.responseReceivedExtraInfo event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         pending = self._pending.get(request_id)
         if not pending:
@@ -217,7 +225,9 @@ class HarRecorder:
 
         Accumulates body chunk bytes per requestId for accurate bodySize.
         """
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         chunk_size = params['encodedDataLength']
         self._data_received_sizes[request_id] = (
@@ -226,7 +236,9 @@ class HarRecorder:
 
     def _on_loading_finished(self, event: LoadingFinishedEvent) -> None:
         """Handle Network.loadingFinished event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         pending = self._pending.get(request_id)
         if not pending:
@@ -245,7 +257,9 @@ class HarRecorder:
 
     def _on_loading_failed(self, event: LoadingFailedEvent) -> None:
         """Handle Network.loadingFailed event."""
-        params = event['params']
+        params = event.get('params')
+        if params is None:
+            return
         request_id = params['requestId']
         pending = self._pending.pop(request_id, None)
         if not pending:

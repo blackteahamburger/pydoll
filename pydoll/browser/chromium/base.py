@@ -876,6 +876,8 @@ class Browser(ABC):  # noqa: PLR0904
 
     async def _continue_request_callback(self, event: RequestPausedEvent):
         """Internal callback to continue paused requests."""
+        if 'params' not in event:
+            return
         request_id = event['params']['requestId']
         logger.debug('[Fetch] REQUEST_PAUSED -> continue: id=%s', request_id)
         return await self.continue_request(request_id)
@@ -887,6 +889,8 @@ class Browser(ABC):  # noqa: PLR0904
         proxy_password: str | None,
     ):
         """Internal callback for proxy authentication."""
+        if 'params' not in event:
+            return
         request_id = event['params']['requestId']
         logger.debug(
             '[Fetch] AUTH_REQUIRED -> provide credentials: id=%s, user_set=%s',
@@ -907,6 +911,8 @@ class Browser(ABC):  # noqa: PLR0904
     @staticmethod
     async def _tab_continue_request_callback(event: RequestPausedEvent, tab: Tab):
         """Internal callback to continue paused requests at Tab level."""
+        if 'params' not in event:
+            return
         request_id = event['params']['requestId']
         logger.debug('[Tab Fetch] REQUEST_PAUSED -> continue: id=%s', request_id)
         return await tab.continue_request(request_id)
@@ -919,6 +925,8 @@ class Browser(ABC):  # noqa: PLR0904
         proxy_password: str | None,
     ):
         """Internal callback for proxy/server authentication at Tab level."""
+        if 'params' not in event:
+            return
         request_id = event['params']['requestId']
         logger.debug(
             '[Tab Fetch] AUTH_REQUIRED -> provide credentials: id=%s, user_set=%s',
