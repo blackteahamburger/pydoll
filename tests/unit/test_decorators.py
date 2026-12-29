@@ -1,6 +1,7 @@
 """Tests for the retry decorator."""
 
 import asyncio
+import inspect
 import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock, MagicMock, call
@@ -670,7 +671,7 @@ class TestRetryDecoratorSyncFunctions:
 
         assert flaky() == 'success'
         assert call_count == 3
-        assert not asyncio.iscoroutinefunction(flaky)
+        assert not inspect.iscoroutinefunction(flaky)
 
     def test_sync_function_raises_after_exhausting_retries(self):
         @retry(max_retries=1, exceptions=[ElementNotFound], delay=0)
