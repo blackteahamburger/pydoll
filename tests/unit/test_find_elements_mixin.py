@@ -126,3 +126,10 @@ async def test_find_with_timeout_keeps_polling_when_browser_rejects_the_search(f
     with pytest.raises(WaitElementTimeout):
         await fake_tab.find(id='anything', timeout=1)
     assert len(fake_conn.commands_for('Runtime.evaluate') + fake_conn.commands_for('Runtime.callFunctionOn')) > 1
+
+
+@pytest.mark.asyncio
+async def test_positional_flags_match_keyword_flags(fake_tab):
+    assert await fake_tab.query('div', 0, True, False) == []
+    assert await fake_tab.find(None, None, None, 'div', None, 0, True, False) == []
+    assert await fake_tab.find(data_id='missing', raise_exc=False) is None
