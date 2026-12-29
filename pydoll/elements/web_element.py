@@ -403,8 +403,7 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
                 parent as this element and match the tag filter criteria.
 
         Raises:
-            ElementNotFound: If no sibling elements are found for this element
-            and raise_exc is True.
+            ElementNotFound: If no sibling matches and ``raise_exc`` is true.
         """
         logger.debug('Getting siblings: tag_filter=%s, raise_exc=%s', tag_filter, raise_exc)
         siblings = await self._get_family_elements(

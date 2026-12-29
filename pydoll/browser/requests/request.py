@@ -91,7 +91,7 @@ class Request:
         data: dict | list | tuple | str | bytes | None = None,
         json: dict[str, Any] | None = None,
         headers: list[HeaderEntry] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Response:
         """Execute an HTTP request in the browser's JavaScript context.
 
@@ -154,7 +154,7 @@ class Request:
         self,
         url: str,
         params: dict[str, str] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Response:
         """Execute a GET request for retrieving data.
 
@@ -173,7 +173,7 @@ class Request:
         url: str,
         data: dict | list | tuple | str | bytes | None = None,
         json: dict[str, Any] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Response:
         """Execute a POST request for creating or submitting data.
 
@@ -193,7 +193,7 @@ class Request:
         url: str,
         data: dict | list | tuple | str | bytes | None = None,
         json: dict[str, Any] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Response:
         """Execute a PUT request for updating/replacing resources.
 
@@ -213,7 +213,7 @@ class Request:
         url: str,
         data: dict | list | tuple | str | bytes | None = None,
         json: dict[str, Any] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Response:
         """Execute a PATCH request for partial resource updates.
 
@@ -228,7 +228,7 @@ class Request:
         """
         return await self.request('PATCH', url, data=data, json=json, **kwargs)
 
-    async def delete(self, url: str, **kwargs) -> Response:
+    async def delete(self, url: str, **kwargs: Any) -> Response:
         """Execute a DELETE request for removing resources.
 
         Args:
@@ -240,7 +240,7 @@ class Request:
         """
         return await self.request('DELETE', url, **kwargs)
 
-    async def head(self, url: str, **kwargs) -> Response:
+    async def head(self, url: str, **kwargs: Any) -> Response:
         """Execute a HEAD request to retrieve only response headers.
 
         Useful for checking resource existence, size, or modification date
@@ -255,7 +255,7 @@ class Request:
         """
         return await self.request('HEAD', url, **kwargs)
 
-    async def options(self, url: str, **kwargs) -> Response:
+    async def options(self, url: str, **kwargs: Any) -> Response:
         """Execute an OPTIONS request to check allowed methods and capabilities.
 
         Used for CORS preflight checks and discovering server capabilities.
@@ -329,7 +329,7 @@ class Request:
         headers: list[HeaderEntry] | None,
         json: dict[str, Any] | None,
         data: dict | list | tuple | str | bytes | None,
-        **kwargs,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Build request options dictionary."""
         headers_dict = self._convert_header_entries_to_dict(headers) if headers else {}
