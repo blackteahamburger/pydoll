@@ -336,3 +336,10 @@ def test_set_webrtc_leak_protection_false_twice():
     options.webrtc_leak_protection = False
     assert options.webrtc_leak_protection is False
     assert options.arguments == []
+
+
+def test_unset_boolean_preferences_are_none():
+    options = Options()
+    assert options.prompt_for_download is None
+    assert options.password_manager_enabled is None
+    assert options.open_pdf_externally is None

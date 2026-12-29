@@ -55,8 +55,10 @@ class ChromiumOptionsManager(BrowserOptionsManager):
         logger.debug('Options initialized and default arguments applied')
         return self.options
 
-    def add_default_arguments(self):
+    def add_default_arguments(self) -> None:
         """Add default arguments required for CDP integration."""
+        if self.options is None:
+            raise InvalidOptionsObject('Initialize options before adding default arguments')
         logger.debug('Adding default arguments for Chromium-based browsers')
         self.options.add_argument('--no-first-run')
         self.options.add_argument('--no-default-browser-check')
