@@ -119,14 +119,19 @@ async def test_a_start_that_fails_after_the_port_opens_ends_the_process_and_prof
 
 
 @pytest.mark.asyncio
-async def test_a_start_cut_short_by_a_timeout_leaves_no_browser_behind(ci_chrome_options):
-    browser = Chrome(options=ci_chrome_options)
-    with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(browser.start(), 0.3)
+async def test_a_start_cut_short_by_a_timeout_leaves_no_browser_behind(
+    ci_chrome_options, monkeypatch
+):
+    async with Chrome(options=ci_chrome_options) as browser:
+        # Stall the readiness check after launching a real process. Even a
+        # browser that starts in under 300 ms must exercise cancellation.
+        monkeypatch.setattr(browser, '_verify_browser_running', asyncio.Event().wait)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(browser.start(), 0.1)
 
-    process = browser._browser_process_manager._process
-    assert process is None or process.poll() is not None
-    assert not os.path.isdir(_profile_of(browser))
+        process = browser._browser_process_manager._process
+        assert process is not None and process.poll() is not None
+        assert not os.path.isdir(_profile_of(browser))
 
 
 @pytest.mark.asyncio
