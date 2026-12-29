@@ -337,7 +337,7 @@ class BrowserCommands:
     def grant_permissions(
         permissions: list['PermissionType'],
         origin: str | None = None,
-        browser_context_id: 'BrowserContextID' | None = None,
+        browser_context_id: BrowserContextID | None = None,
     ) -> GrantPermissionsCommand:
         """
         Grant specific permissions to the given origin and reject all others.
@@ -360,7 +360,7 @@ class BrowserCommands:
 
     @staticmethod
     def reset_permissions(
-        browser_context_id: 'BrowserContextID' | None = None,
+        browser_context_id: BrowserContextID | None = None,
     ) -> ResetPermissionsCommand:
         """
         Reset all permission management for all origins.
@@ -380,7 +380,7 @@ class BrowserCommands:
     @staticmethod
     def set_download_behavior(
         behavior: DownloadBehavior,
-        browser_context_id: 'BrowserContextID' | None = None,
+        browser_context_id: BrowserContextID | None = None,
         download_path: str | None = None,
         events_enabled: bool = False,
     ) -> SetDownloadBehaviorCommand:
@@ -412,7 +412,7 @@ class BrowserCommands:
     @staticmethod
     def cancel_download(
         guid: str,
-        browser_context_id: 'BrowserContextID' | None = None,
+        browser_context_id: BrowserContextID | None = None,
     ) -> CancelDownloadCommand:
         """
         Cancel a download if in progress.
