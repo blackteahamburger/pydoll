@@ -27,6 +27,7 @@ from pydoll.commands import (
     TargetCommands,
 )
 from pydoll.connection import ConnectionHandler
+from pydoll.connection.managers.events_manager import BackgroundCallback
 from pydoll.exceptions import (
     BrowserNotRunning,
     CommandFailed,
@@ -731,7 +732,7 @@ class Browser(ABC):  # noqa: PLR0904
         """
         Register CDP event listener at browser level.
 
-        Callback runs in background task to prevent blocking. Affects all pages/targets.
+        Callbacks run inline. Awaitable results run in the background. Affects all pages/targets.
 
         Args:
             event_name: CDP event name (e.g., "Network.responseReceived").
@@ -745,21 +746,8 @@ class Browser(ABC):  # noqa: PLR0904
             For page-specific events, use Tab.on() instead.
         """
 
-        async def callback_wrapper(event):
-            asyncio.create_task(callback(event))
-
-        if asyncio.iscoroutinefunction(callback):
-            function_to_register = callback_wrapper
-        else:
-            function_to_register = callback
-        logger.debug(
-            'Registering callback: event=%s, temporary=%s, async=%s',
-            event_name,
-            temporary,
-            asyncio.iscoroutinefunction(callback),
-        )
         return await self._connection_handler.register_callback(
-            event_name, function_to_register, temporary
+            event_name, BackgroundCallback(callback), temporary
         )
 
     async def remove_callback(self, callback_id: int):

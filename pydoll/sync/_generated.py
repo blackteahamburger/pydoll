@@ -49,6 +49,7 @@ from urllib.parse import urlsplit, urlunsplit
 from pydoll.browser.managers import BrowserProcessManager, ProxyManager, TempDirectoryManager
 from pydoll.commands import BrowserCommands, EmulationCommands, FetchCommands, RuntimeCommands, StorageCommands, TargetCommands
 from pydoll.connection import ConnectionHandler
+from pydoll.connection.managers.events_manager import BackgroundCallback
 from pydoll.exceptions import BrowserNotRunning, CommandFailed, FailedToStartBrowser, InvalidConnectionPort, InvalidWebSocketAddress, MissingTargetOrWebSocket, NoValidTabFound, PydollException
 from pydoll.protocol.browser.types import DownloadBehavior
 from pydoll.protocol.fetch.events import FetchEvent
@@ -454,7 +455,7 @@ class Chrome(SyncBase):
         """
         Register CDP event listener at browser level.
 
-        Callback runs in background task to prevent blocking. Affects all pages/targets.
+        Callbacks run inline. Awaitable results run in the background. Affects all pages/targets.
 
         Args:
             event_name: CDP event name (e.g., "Network.responseReceived").
@@ -811,7 +812,7 @@ class Edge(SyncBase):
         """
         Register CDP event listener at browser level.
 
-        Callback runs in background task to prevent blocking. Affects all pages/targets.
+        Callbacks run inline. Awaitable results run in the background. Affects all pages/targets.
 
         Args:
             event_name: CDP event name (e.g., "Network.responseReceived").
@@ -1589,7 +1590,7 @@ class Tab(SyncBase):
         """
         Register CDP event listener.
 
-        Callback runs in background task to prevent blocking.
+        Callbacks run inline. Awaitable results run in the background.
 
         Args:
             event_name: CDP event name (e.g., 'Page.loadEventFired').
