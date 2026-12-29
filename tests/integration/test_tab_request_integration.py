@@ -8,6 +8,7 @@ raise_for_status. No mocks: the browser really performs the request.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import threading
@@ -405,3 +406,26 @@ async def test_record_captures_request_as_har(request_tab):
 def test_response_text_lazy_decodes_from_content_when_text_empty():
     response = Response(status_code=200, content=b'lazy-bytes', text='')
     assert response.text == 'lazy-bytes'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('concurrent', [False, True])
+async def test_request_metadata_is_scoped_to_one_fetch(request_tab, concurrent):
+    tab, base = request_tab
+
+    async def fetch(value):
+        response = await tab.request.get(
+            f'{base}/json', headers=[{'name': 'X-Run', 'value': value}]
+        )
+        return {
+            entry['value']
+            for entry in response.request_headers
+            if entry['name'].lower() == 'x-run'
+        }
+
+    if concurrent:
+        results = await asyncio.gather(fetch('first'), fetch('second'))
+    else:
+        results = [await fetch('first'), await fetch('second')]
+    assert results == [{'first'}, {'second'}]
+    assert not tab.network_events_enabled

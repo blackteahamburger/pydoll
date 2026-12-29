@@ -164,6 +164,7 @@ from pydoll.protocol.input.types import MouseEventType
 from pydoll.interactions.scroll import ScrollTimingConfig
 import json as jsonlib
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from pydoll.browser.requests.har_recorder import HarCapture, HarRecorder
@@ -2842,6 +2843,7 @@ class Request(SyncBase[_RequestImpl]):
             - Browser cookies are automatically included
             - CORS policies are enforced by the browser
             - Authentication headers are preserved from browser session
+            - Calls on the same request helper run in sequence to isolate captured headers
         """
         return mapping.from_impl(self._run(self._impl.request(method=mapping.to_impl(method), url=mapping.to_impl(url), params=mapping.to_impl(params), data=mapping.to_impl(data), json=mapping.to_impl(json), headers=mapping.to_impl(headers), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
