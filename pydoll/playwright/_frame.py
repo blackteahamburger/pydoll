@@ -216,7 +216,8 @@ class Frame:
                 )
             )
             self._raise_exception(cast('dict[str, Any]', response))
-            self._engine_id = response['result']['result']['objectId']
+            engine_id: str = response['result']['result']['objectId']
+            self._engine_id = engine_id
         return self._engine_id
 
     async def _with_world(self, operation: Callable[[], Awaitable[T]]) -> T:
@@ -252,7 +253,8 @@ class Frame:
                     context_id=context.execution_context_id,
                 )
             )
-        self._document_object_id = response['result']['result']['objectId']
+        document_id: str = response['result']['result']['objectId']
+        self._document_object_id = document_id
         return self._document_object_id
 
     @staticmethod
@@ -275,7 +277,8 @@ class Frame:
         user_gesture: bool = False,
     ) -> Any:
         """Call a function in the main world on ``document`` or on ``object_id``."""
-        for attempt in range(2):
+        can_retry = object_id is None
+        while True:
             target = object_id or await self._document_id()
             try:
                 response = await self._send(
@@ -290,8 +293,9 @@ class Frame:
                 )
                 break
             except Error as error:
-                if object_id is not None or attempt or not _is_stale_context(error):
+                if not can_retry or not _is_stale_context(error):
                     raise
+                can_retry = False
                 self._document_object_id = None
         self._raise_exception(cast('dict[str, Any]', response))
         remote = cast('dict[str, Any]', response['result']['result'])
@@ -384,9 +388,8 @@ class Frame:
             engine = await self._engine_handle()
             arguments: list[CallArgument] = [{'objectId': engine}, {'value': selector}]
             if root is not None:
-                elements = await self._page._guard(
-                    lambda: root.query_script(script, arguments=arguments)
-                )
+                query = root.query_script
+                elements = await self._page._guard(lambda: query(script, arguments=arguments))
             else:
                 world = await self._world()
                 elements = await self._page._guard(
@@ -868,7 +871,7 @@ class Frame:
     async def set_input_files(
         self,
         selector: str,
-        files: str | Path | FilePayload | Sequence[Any],
+        files: str | Path | FilePayload | Sequence[str | Path | FilePayload],
         strict: bool | None = None,
         **kwargs: Any,
     ) -> None:

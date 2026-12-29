@@ -285,10 +285,8 @@ class Response:
                 NetworkCommands.get_response_body(self._request._request_id)
             )
             result = response['result']
-            if result.get('base64Encoded'):
-                self._body = base64.b64decode(result.get('body', ''))
-            else:
-                self._body = result.get('body', '').encode('utf-8')
+            body: str = result.get('body', '')
+            self._body = base64.b64decode(body) if result.get('base64Encoded') else body.encode()
         return self._body
 
     async def text(self) -> str:

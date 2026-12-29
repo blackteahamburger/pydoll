@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Pattern, Sequence, TypedDict
+from typing import TYPE_CHECKING, Any, Pattern, Sequence
+
+from typing_extensions import NotRequired, TypedDict
 
 from pydoll.elements.web_element import WebElement
 from pydoll.playwright._actions import Resolver
@@ -33,10 +35,7 @@ if TYPE_CHECKING:
     from pydoll.playwright._page import Page
 
 
-class FilePayload(TypedDict, total=False):
-    name: str
-    mimeType: str
-    buffer: bytes
+FilePayload = TypedDict('FilePayload', {'name': str, 'mimeType': NotRequired[str], 'buffer': bytes})
 
 
 class SelectOption(TypedDict, total=False):
@@ -368,7 +367,7 @@ class Locator:
 
     async def set_input_files(
         self,
-        files: str | Path | FilePayload | Sequence[str | Path] | Sequence[FilePayload],
+        files: str | Path | FilePayload | Sequence[str | Path | FilePayload],
         timeout: float | None = None,
         no_wait_after: bool | None = None,
     ) -> None:

@@ -177,11 +177,13 @@ class Page(EventEmitter):
         if self._main_frame_id_cache is None:
             response = await self._send(PageCommands.get_frame_tree())
             frame = response['result']['frameTree']['frame']
-            self._main_frame_id_cache = frame['id']
-            self._main_frame._frame_id = frame['id']
+            frame_id: str = frame['id']
+            self._main_frame_id_cache = frame_id
+            self._main_frame._frame_id = frame_id
             self._url = frame.get('url', '')
-            self._navigation._state(frame['id']).url = self._url
-            self._navigation._state(frame['id']).loader_id = frame.get('loaderId', '')
+            state = self._navigation._state(frame_id)
+            state.url = self._url
+            state.loader_id = frame.get('loaderId', '')
         return self._main_frame_id_cache
 
     async def _send(self, command: Any) -> Any:
