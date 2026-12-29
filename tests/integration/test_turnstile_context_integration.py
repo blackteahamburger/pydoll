@@ -26,7 +26,7 @@ async def test_reuse_tab_after_context(tab, monkeypatch, enabled, exit_mode):
             await asyncio.sleep(0)
             stopped.set()
 
-    monkeypatch.setattr(tab, '_handle_cloudflare_turnstile', inert)
+    monkeypatch.setattr(tab, 'click_cloudflare_turnstile', inert)
 
     async def visit():
         async with tab.expect_cloudflare_turnstile():

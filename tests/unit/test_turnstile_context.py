@@ -33,7 +33,7 @@ async def test_context_drains_its_task_before_the_tab_is_reused(
 
     if page_enabled:
         await fake_tab.enable_page_events()
-    fake_tab._handle_cloudflare_turnstile = AsyncMock(side_effect=wait)
+    fake_tab.click_cloudflare_turnstile = AsyncMock(side_effect=wait)
 
     async def visit():
         async with fake_tab.expect_cloudflare_turnstile(0.05 if outcome == 'timeout' else 2):
@@ -61,7 +61,7 @@ async def test_context_drains_its_task_before_the_tab_is_reused(
     assert not fake_conn.callbacks_for(LOAD)
     assert fake_tab.page_events_enabled is page_enabled
     _load(fake_conn)
-    fake_tab._handle_cloudflare_turnstile.assert_awaited_once()
+    fake_tab.click_cloudflare_turnstile.assert_awaited_once()
 
 
 async def test_context_does_not_hang_without_a_load(fake_tab, fake_conn):
@@ -77,10 +77,10 @@ async def test_context_does_not_hang_without_a_load(fake_tab, fake_conn):
 async def test_context_waits_for_a_late_load_and_keeps_other_listeners(fake_tab, fake_conn):
     seen = []
     await fake_tab.on(LOAD, seen.append)
-    fake_tab._handle_cloudflare_turnstile = AsyncMock()
+    fake_tab.click_cloudflare_turnstile = AsyncMock()
     async with fake_tab.expect_cloudflare_turnstile(1):
         asyncio.get_running_loop().call_soon(_load, fake_conn)
-    fake_tab._handle_cloudflare_turnstile.assert_awaited_once()
+    fake_tab.click_cloudflare_turnstile.assert_awaited_once()
     _load(fake_conn)
     assert len(seen) == 2
 
@@ -94,7 +94,7 @@ async def test_registration_failure_restores_page_events(fake_tab, fake_conn):
 
 
 async def test_unexpected_handler_error_reaches_caller(fake_tab, fake_conn):
-    fake_tab._handle_cloudflare_turnstile = AsyncMock(side_effect=ValueError('handler'))
+    fake_tab.click_cloudflare_turnstile = AsyncMock(side_effect=ValueError('handler'))
     with pytest.raises(ValueError, match='handler'):
         async with fake_tab.expect_cloudflare_turnstile():
             _load(fake_conn)

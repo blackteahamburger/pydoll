@@ -49,6 +49,12 @@ Pydoll 可以帮你点击 Cloudflare Turnstile 的复选框，就和真人在这
 
 把 URL 替换成你正在自动化的网站。目前没有公开、稳定的 Turnstile 页面可供指向。
 
+## 操作测试页面上已有的控件
+
+在当前文档上调用 `await tab.click_cloudflare_turnstile(timeout=5)`。同步接口使用 `tab.click_cloudflare_turnstile(timeout=5)`。首次查找立即开始。正数指定以秒为单位的时间上限，零表示只查找一次。
+
+点击完成后方法返回 `None`。如果找不到可操作的复选框，则抛出 `WaitTimeout`。连接错误和取消会传递给调用方。应用是否接受结果需要另行检查。自动化测试请使用测试页面和测试密钥。
+
 ## 它如何找到复选框
 
 Pydoll 通过轮询页面的 shadow DOM 来检测 Cloudflare 控件：它会查找承载 `challenges.cloudflare.com` 的 shadow root，进入其跨源 iframe，找到内部的 shadow root，并在复选框一出现就点击它。你不需要配置选择器，也没有需要调整的点击延迟。
