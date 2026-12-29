@@ -1832,40 +1832,42 @@ class Tab(FindElementsMixin):
             files: File path(s) for upload.
         """
 
-        async def event_handler(event: FileChooserOpenedEvent):
-            logger.info('File chooser opened; setting files')
-            file_list = [str(file) for file in files] if isinstance(files, list) else [str(files)]
-            await self._execute_command(
-                DomCommands.set_file_input_files(
-                    files=file_list,
-                    backend_node_id=event['params']['backendNodeId'],
+        paths = [str(file) for file in files] if isinstance(files, list) else [str(files)]
+        upload: asyncio.Task[Any] | None = None
+
+        def event_handler(event: FileChooserOpenedEvent) -> None:
+            nonlocal upload
+            if upload is None:
+                command = DomCommands.set_file_input_files(
+                    files=paths, backend_node_id=event['params']['backendNodeId']
                 )
+                upload = asyncio.create_task(self._execute_command(command))
+
+        async with contextlib.AsyncExitStack() as stack:
+            if not self.page_events_enabled:
+                await self.enable_page_events()
+                stack.push_async_callback(self.disable_page_events)
+            if not self.intercept_file_chooser_dialog_enabled:
+                await self.enable_intercept_file_chooser_dialog()
+                stack.push_async_callback(self.disable_intercept_file_chooser_dialog)
+
+            callback_id = await self.on(
+                PageEvent.FILE_CHOOSER_OPENED, cast(Callable[[dict], Any], event_handler)
             )
-            logger.debug('Files set on input: %s', file_list)
-
-        if self.page_events_enabled is False:
-            _before_page_events_enabled = False
-            await self.enable_page_events()
-        else:
-            _before_page_events_enabled = True
-
-        if self.intercept_file_chooser_dialog_enabled is False:
-            await self.enable_intercept_file_chooser_dialog()
-
-        logger.info('Waiting for file chooser to open')
-        await self.on(
-            PageEvent.FILE_CHOOSER_OPENED,
-            cast(Callable[[dict], Any], event_handler),
-            temporary=True,
-        )
-
-        yield
-
-        if self.intercept_file_chooser_dialog_enabled is True:
-            await self.disable_intercept_file_chooser_dialog()
-
-        if _before_page_events_enabled is False:
-            await self.disable_page_events()
+            stack.push_async_callback(self.remove_callback, callback_id)
+            try:
+                yield
+                if upload is None:
+                    # Chrome can acknowledge a click before delivering its chooser
+                    # event. Flush pending page messages before removing the listener.
+                    await self._execute_command(PageCommands.get_frame_tree())
+                if upload is not None:
+                    await upload
+            except BaseException:
+                if upload is not None:
+                    upload.cancel()
+                    await asyncio.gather(upload, return_exceptions=True)
+                raise
 
     @asynccontextmanager
     async def expect_cloudflare_turnstile(
