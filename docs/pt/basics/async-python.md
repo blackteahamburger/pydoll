@@ -160,6 +160,26 @@ Uma vez que o formato esteja confortável, estes recursos são o `gather` e os c
 - **Interceptação de rede:** observe e modifique requisições enquanto seu script continua. Veja [Monitoramento de rede](../guides/network-monitoring.md).
 - **Callbacks de eventos:** execute uma função no momento em que um evento de página ou de rede dispara. Veja [Eventos](../guides/events.md).
 
+## Execute uma extensão assíncrona pela API síncrona
+
+Passe o objeto assíncrono, como `tab.impl`, à extensão e use `run_sync()` para executá-la no mesmo loop do PyDoll.
+
+```python
+from pydoll import Tab
+from pydoll.sync import Chrome, run_sync
+
+
+async def describe(tab: Tab) -> tuple[str, str]:
+    return await tab.title(), await tab.current_url()
+
+
+with Chrome() as browser:
+    tab = browser.start()
+    print(run_sync(describe(tab.impl)))
+```
+
+O resultado é devolvido sem conversão, inclusive se for um objeto assíncrono. As exceções são propagadas. O `timeout` opcional em segundos solicita o cancelamento. Para aguardar a limpeza, defina o prazo dentro da corrotina. No próprio loop do PyDoll, use `await` diretamente.
+
 ## Próximos passos
 
 - [Instalação](../getting-started.md): instale o Pydoll e rode seu primeiro script.

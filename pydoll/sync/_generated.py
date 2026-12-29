@@ -179,9 +179,8 @@ from pydoll.protocol.network.types import CookieParam
 
 
 
-class Chrome(SyncBase):
+class Chrome(SyncBase[_ChromeImpl]):
     """Chrome browser implementation for CDP automation."""
-    _impl: _ChromeImpl
 
     def __init__(self, options: ChromiumOptions | None=None, connection_port: int | None=None) -> None:
         """
@@ -536,9 +535,8 @@ class Chrome(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.execute_command(command=mapping.to_impl(command), timeout=mapping.to_impl(timeout))))
 
-class Edge(SyncBase):
+class Edge(SyncBase[_EdgeImpl]):
     """Edge browser implementation for CDP automation."""
-    _impl: _EdgeImpl
 
     def __init__(self, options: Options | None=None, connection_port: int | None=None) -> None:
         """
@@ -893,7 +891,7 @@ class Edge(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.execute_command(command=mapping.to_impl(command), timeout=mapping.to_impl(timeout))))
 
-class Tab(SyncBase):
+class Tab(SyncBase[_TabImpl]):
     """
     Controls a browser tab via Chrome DevTools Protocol.
 
@@ -901,7 +899,6 @@ class Tab(SyncBase):
     JavaScript execution, event handling, network monitoring, and specialized tasks
     like Cloudflare Turnstile handling.
     """
-    _impl: _TabImpl
 
     @property
     def target_id(self) -> str | None:
@@ -1735,9 +1732,8 @@ class Tab(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.execute_command(command=mapping.to_impl(command), timeout=mapping.to_impl(timeout))))
 
-class DownloadHandle(SyncBase):
+class DownloadHandle(SyncBase[_DownloadHandleImpl]):
     """Handle returned by expect_download to access the downloaded file."""
-    _impl: _DownloadHandleImpl
 
     @property
     def file_path(self) -> str | None:
@@ -1755,9 +1751,8 @@ class DownloadHandle(SyncBase):
     def read_base64(self) -> str:
         return mapping.from_impl(self._run(self._impl.read_base64()))
 
-class RequestHandle(SyncBase):
+class RequestHandle(SyncBase[_RequestHandleImpl]):
     """What ``expect_request()`` captured: filled when its block exits."""
-    _impl: _RequestHandleImpl
 
     @property
     def request_id(self) -> str:
@@ -1786,9 +1781,8 @@ class RequestHandle(SyncBase):
         """Chrome's resource type: Document, XHR, Fetch, Image, ..."""
         return mapping.from_impl(self._impl.resource_type)
 
-class ResponseHandle(SyncBase):
+class ResponseHandle(SyncBase[_ResponseHandleImpl]):
     """What ``expect_response()`` captured: filled, body included, when its block exits."""
-    _impl: _ResponseHandleImpl
 
     @property
     def request_id(self) -> str:
@@ -1828,14 +1822,13 @@ class ResponseHandle(SyncBase):
     def json(self) -> Any:
         return mapping.from_impl(self._impl.json())
 
-class WebElement(SyncBase):
+class WebElement(SyncBase[_WebElementImpl]):
     """
     DOM element wrapper for browser automation.
 
     Provides comprehensive functionality for element interaction, inspection,
     and manipulation using Chrome DevTools Protocol commands.
     """
-    _impl: _WebElementImpl
 
     @property
     def attributes(self) -> dict[str, str]:
@@ -2355,7 +2348,7 @@ class WebElement(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.execute_command(command=mapping.to_impl(command), timeout=mapping.to_impl(timeout))))
 
-class ShadowRoot(SyncBase):
+class ShadowRoot(SyncBase[_ShadowRootImpl]):
     """
     Shadow root wrapper for shadow DOM traversal.
 
@@ -2369,7 +2362,6 @@ class ShadowRoot(SyncBase):
         button = shadow_root.query('#internal-button')
         button.click()
     """
-    _impl: _ShadowRootImpl
 
     @property
     def mode(self) -> ShadowRootType:
@@ -2508,7 +2500,7 @@ class ShadowRoot(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.execute_command(command=mapping.to_impl(command), timeout=mapping.to_impl(timeout))))
 
-class Keyboard(SyncBase):
+class Keyboard(SyncBase[_KeyboardImpl]):
     """
     Keyboard input controller for Tab and WebElement.
 
@@ -2516,7 +2508,6 @@ class Keyboard(SyncBase):
     - Tab: Public keyboard simulation (press, down, up, hotkey)
     - WebElement: Private text typing with optional humanization
     """
-    _impl: _KeyboardImpl
     PAUSE_CHARS = _KeyboardImpl.PAUSE_CHARS
 
     def press(self, key: Key, modifiers: KeyModifier | None=None, interval: float=0):
@@ -2588,7 +2579,7 @@ class Keyboard(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.type_text(text=mapping.to_impl(text), humanize=mapping.to_impl(humanize))))
 
-class Mouse(SyncBase):
+class Mouse(SyncBase[_MouseImpl]):
     """
     Mouse input controller with realistic humanized simulation.
 
@@ -2605,7 +2596,6 @@ class Mouse(SyncBase):
     waiting for their answers, so the cadence between two moves is the frame
     interval rather than the frame interval plus a network round trip.
     """
-    _impl: _MouseImpl
 
     @property
     def connection_handler(self) -> ConnectionHandler:
@@ -2700,7 +2690,7 @@ class Mouse(SyncBase):
         """
         self._run(self._impl.drag(start_x=mapping.to_impl(start_x), start_y=mapping.to_impl(start_y), end_x=mapping.to_impl(end_x), end_y=mapping.to_impl(end_y), humanize=mapping.to_impl(humanize)))
 
-class Scroll(SyncBase):
+class Scroll(SyncBase[_ScrollImpl]):
     """
     API for controlling page scroll behavior.
 
@@ -2708,7 +2698,6 @@ class Scroll(SyncBase):
     to specific positions, or by relative distances. Supports humanized
     scrolling with realistic physics simulation.
     """
-    _impl: _ScrollImpl
 
     def by(self, position: ScrollPosition, distance: int | float, smooth: bool=True, humanize: bool=False):
         """
@@ -2742,7 +2731,7 @@ class Scroll(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.to_bottom(smooth=mapping.to_impl(smooth), humanize=mapping.to_impl(humanize))))
 
-class Request(SyncBase):
+class Request(SyncBase[_RequestImpl]):
     """High-level interface for making HTTP requests using the browser's fetch API.
 
     This class provides a requests-like interface that executes HTTP requests in the
@@ -2763,7 +2752,6 @@ class Request(SyncBase):
     - Browser's automatic headers (User-Agent, Accept, etc.) are preserved
     - Cookies are managed automatically by the browser
     """
-    _impl: _RequestImpl
 
     @property
     def tab(self) -> Any:
@@ -2936,7 +2924,7 @@ class Request(SyncBase):
         """
         return mapping.from_impl(self._impl.record(resource_types=mapping.to_impl(resource_types)))
 
-class Response(SyncBase):
+class Response(SyncBase[_ResponseImpl]):
     """HTTP response object for browser-based fetch requests.
 
     This class provides a standardized interface for handling HTTP responses
@@ -2955,7 +2943,6 @@ class Response(SyncBase):
     The response contains all data captured during the browser's fetch execution,
     including redirects, authentication flows, and any browser-applied transformations.
     """
-    _impl: _ResponseImpl
 
     @property
     def ok(self) -> bool:
