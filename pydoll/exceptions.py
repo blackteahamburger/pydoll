@@ -270,6 +270,12 @@ class WaitTimeout(TimeoutException):
     message = 'Timed out waiting for the condition'
 
 
+class DownloadCanceled(PydollException):
+    """Raised when the browser reports that a download was canceled."""
+
+    message = 'The download was canceled'
+
+
 class DownloadTimeout(TimeoutException):
     """Raised when waiting for a file download to complete times out."""
 
