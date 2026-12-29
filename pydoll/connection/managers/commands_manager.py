@@ -24,7 +24,7 @@ class CommandsManager:
         self._id = 1
         logger.debug('CommandsManager initialized')
 
-    def create_command_future(self, command: Command) -> asyncio.Future:
+    def create_command_future(self, command: Command) -> asyncio.Future[str]:
         """
         Create future for command and assign unique ID.
 
@@ -35,7 +35,7 @@ class CommandsManager:
             Future that resolves when command completes.
         """
         command['id'] = self._id
-        future = asyncio.Future()  # type: ignore
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._pending_commands[self._id] = future
         self._id += 1
         logger.debug(
