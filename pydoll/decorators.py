@@ -8,7 +8,7 @@ from typing import Any, Callable, List, Type, TypeVar, cast
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar('T')
+RetryHook = Callable[[], object] | Callable[[Any], object]
 F = TypeVar('F', bound=Callable[..., Any])
 
 
@@ -38,7 +38,7 @@ class RetryConfig:
         self,
         max_retries: int = 5,
         exceptions: Type[Exception] | List[Type[Exception]] = Exception,
-        on_retry: Callable | None = None,
+        on_retry: RetryHook | None = None,
         delay: float = 0,
         exponential_backoff: bool = False,
     ):
@@ -53,7 +53,7 @@ class RetryConfig:
             return 0
         return self.delay * (2**attempt if self.exponential_backoff else 1)
 
-    def _invoke_on_retry(self, caller_instance: Any) -> Any:
+    def _invoke_on_retry(self, caller_instance: Any) -> object:
         """Call ``on_retry`` with the decorated method's instance, or with no arguments
         when the callback does not take one.
 
@@ -61,11 +61,12 @@ class RetryConfig:
         ``TypeError``, so a ``TypeError`` raised inside the callback propagates
         as the callback's own error instead of triggering a second call.
         """
-        if not self.on_retry:
+        if self.on_retry is None:
             return None
-        if _accepts_one_argument(self.on_retry):
-            return self.on_retry(caller_instance)
-        return self.on_retry()
+        hook: Callable[..., object] = self.on_retry
+        if _accepts_one_argument(hook):
+            return hook(caller_instance)
+        return hook()
 
     async def call_callback(self, caller_instance: Any) -> None:
         result = self._invoke_on_retry(caller_instance)
@@ -74,7 +75,11 @@ class RetryConfig:
 
     def call_callback_sync(self, caller_instance: Any) -> None:
         """Run ``on_retry`` for a synchronous decorated function."""
-        self._invoke_on_retry(caller_instance)
+        result = self._invoke_on_retry(caller_instance)
+        if inspect.isawaitable(result):
+            if inspect.iscoroutine(result):
+                result.close()
+            raise TypeError('on_retry must be synchronous for a synchronous function')
 
     async def handle_delay(self, attempt: int) -> None:
         """
@@ -102,11 +107,11 @@ class RetryConfig:
 def retry(
     max_retries: int = 5,
     exceptions: Type[Exception] | List[Type[Exception]] = Exception,
-    on_retry: Callable | None = None,
+    on_retry: RetryHook | None = None,
     delay: float = 0,
     exponential_backoff: bool = False,
     exception_to_raise: Exception | None = None,
-):
+) -> Callable[[F], F]:
     """
     Decorator to try to execute a function again in case of exception.
     For greater control, it is a good practice to specify the exceptions that should be handled.
@@ -118,7 +123,8 @@ def retry(
         max_retries (int): Maximum number of attempts
         exceptions (type[Exception] | list[type[Exception]]): Exception types that should be
             handled
-        on_retry (Callable | None, optional): Function called after each failed attempt
+        on_retry: Called before retrying, with the first positional argument of the
+            decorated function (or None) if the hook takes an argument.
         delay (float): Delay between attempts in seconds
         exponential_backoff (bool): If True, increase the delay exponentially
 
