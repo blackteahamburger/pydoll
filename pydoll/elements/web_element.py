@@ -30,6 +30,7 @@ from pydoll.exceptions import (
     ElementNotVisible,
     InvalidFileExtension,
     InvalidIFrame,
+    InvalidResponse,
     MissingScreenshotPath,
     ShadowRootNotFound,
     WaitElementTimeout,
@@ -48,7 +49,6 @@ from pydoll.protocol.page.types import ScreenshotFormat, Viewport
 from pydoll.protocol.runtime.methods import (
     CallFunctionOnResponse,
     EvaluateResponse,
-    GetPropertiesResponse,
     SerializationOptions,
 )
 from pydoll.protocol.runtime.types import CallArgument
@@ -68,7 +68,6 @@ if TYPE_CHECKING:
     )
     from pydoll.protocol.dom.types import Quad
     from pydoll.protocol.page.methods import CaptureScreenshotResponse
-    from pydoll.protocol.runtime.methods import GetPropertiesResponse
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +203,9 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         """
         command = DomCommands.get_box_model(object_id=self._object_id)
         response: GetBoxModelResponse = await self._execute_command(command)
-        content = response['result']['model']['content']
+        content = response['result']['model'].get('content')
+        if content is None:
+            raise InvalidResponse('The box model has no content quad')
         logger.debug('Bounds retrieved (points=%s)', len(content))
         return content
 
@@ -269,7 +270,10 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         Returns coordinates relative to viewport (alternative to bounds property).
         """
         response = await self.execute_script(Scripts.BOUNDS, return_by_value=True)
-        bounds = json.loads(response['result']['result']['value'])
+        value = response['result']['result'].get('value')
+        if not isinstance(value, str):
+            raise InvalidResponse('The bounding rectangle is missing')
+        bounds = json.loads(value)
         logger.debug('Bounds via JS: %s', bounds)
         return bounds
 
@@ -277,10 +281,10 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         """Element's parent element."""
         logger.debug('Getting parent element for object_id=%s', self._object_id)
         result = await self.execute_script(Scripts.GET_PARENT_NODE)
-        if not self._has_object_id_key(result):
+        object_id = self._get_object_id(result)
+        if not object_id:
             raise ElementNotFound(f'Parent element not found for element: {self}')
 
-        object_id = result['result']['result']['objectId']
         attributes = await self._get_object_attributes(object_id=object_id)
         logger.debug('Parent element resolved: object_id=%s', object_id)
         return WebElement(
@@ -343,7 +347,9 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         resolve_response: ResolveNodeResponse = await self._execute_command(
             DomCommands.resolve_node(backend_node_id=backend_node_id)
         )
-        shadow_object_id = resolve_response['result']['object']['objectId']
+        shadow_object_id = resolve_response['result']['object'].get('objectId')
+        if not shadow_object_id:
+            raise ShadowRootNotFound('The shadow root no longer has an object ID')
 
         mode = ShadowRootType(shadow_root_data.get('shadowRootType', 'open'))
 
@@ -518,7 +524,7 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         """Element box padded by the scroll margin, relative to its border box."""
         try:
             bounds = await self.get_bounds_using_js()
-        except (CommandFailed, KeyError, TypeError, ValueError):
+        except (CommandFailed, InvalidResponse, KeyError, TypeError, ValueError):
             return None
         margin = self._SCROLL_INTO_VIEW_MARGIN
         return {
@@ -610,8 +616,7 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
 
         logger.info('Clicking element via JS: object_id=%s', self._object_id)
         result = await self.execute_script(Scripts.CLICK, return_by_value=True)
-        clicked = result['result']['result']['value']
-        if not clicked:
+        if not result['result']['result'].get('value'):
             raise ElementNotInteractable()
 
     async def click(
@@ -800,7 +805,7 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
             element_bounds = await self.bounds()
             center = self._calculate_center(element_bounds)
             return center[0] + x_offset, center[1] + y_offset
-        except KeyError:
+        except (InvalidResponse, KeyError):
             bounds = await self.get_bounds_using_js()
             return (
                 bounds['x'] + bounds['width'] / 2 + x_offset,
@@ -920,7 +925,7 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
             True if element is editable (input, textarea, or contenteditable).
         """
         result = await self.execute_script(Scripts.IS_EDITABLE, return_by_value=True)
-        is_editable = result['result']['result']['value']
+        is_editable = bool(result['result']['result'].get('value'))
         logger.debug('Element editable check: %s', is_editable)
         return is_editable
 
@@ -1118,37 +1123,17 @@ class WebElement(FindElementsMixin):  # noqa: PLR0904
         result = await self.execute_script(
             script.format(tag_filter=tag_filter, max_depth=max_depth)
         )
-        if not self._has_object_id_key(result):
+        array_object_id = self._get_object_id(result)
+        if not array_object_id:
             return []
 
-        array_object_id = result['result']['result']['objectId']
-
-        get_properties_command = RuntimeCommands.get_properties(object_id=array_object_id)
         try:
-            properties_response: GetPropertiesResponse = await self._execute_command(
-                get_properties_command
-            )
+            object_ids = await self._collection_object_ids(array_object_id)
         except CommandFailed as exc:
             logger.debug('Family element list became unresolvable before it was read: %s', exc)
             return []
 
-        family_elements: list[WebElement] = []
-        for prop in properties_response.get('result', {}).get('result', []):
-            if not (prop['name'].isdigit() and 'objectId' in prop['value']):
-                continue
-            child_object_id = prop['value']['objectId']
-            attributes = await self._get_object_attributes(object_id=child_object_id)
-            family_elements.append(
-                WebElement(
-                    child_object_id,
-                    self._connection_handler,
-                    attributes_list=attributes,
-                    mouse=self._mouse,
-                )
-            )
-
-        logger.debug('Family elements found: %s', len(family_elements))
-        return family_elements
+        return await self._wrap_elements(object_ids, None, None, self._iframe_context)
 
     def _def_attributes(self, attributes_list: list[str]):
         """Process flat attribute list into dictionary (renames 'class' to 'class_name')."""

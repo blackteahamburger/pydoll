@@ -14,13 +14,14 @@ from pydoll.elements.utils import SelectorParser
 from pydoll.exceptions import (
     CommandFailed,
     ElementNotFound,
+    InvalidResponse,
     ScriptException,
     WaitElementTimeout,
 )
 from pydoll.utils import PollInterval
 
 if TYPE_CHECKING:
-    from typing import Literal
+    from typing import Any, Literal
 
     from pydoll.elements.web_element import WebElement
     from pydoll.interactions.iframe import IFrameContext
@@ -468,6 +469,36 @@ class FindElementsMixin:
             current_context = element
         return None
 
+    async def _find_object(
+        self, by: By, value: str, *, find_all: bool, raise_exc: bool
+    ) -> tuple[str | None, IFrameContext | None]:
+        """Run a selector in its owning context and return the node or collection ID."""
+        iframe_context = None
+        if getattr(self, 'is_iframe', False):
+            iframe_context = await cast('WebElement', self).iframe_context()
+
+        build = self._get_find_elements_command if find_all else self._get_find_element_command
+        root_id = getattr(self, '_object_id', '')
+        context_id = None
+        if iframe_context:
+            root_id = iframe_context.document_object_id or ''
+            context_id = iframe_context.execution_context_id
+        command: Command[Any, EvaluateResponse | CallFunctionOnResponse] = build(
+            by, value, root_id, context_id
+        )
+        try:
+            response: EvaluateResponse | CallFunctionOnResponse = await self._execute_command(
+                command
+            )
+        except CommandFailed as exc:
+            self._not_found(raise_exc, f'Element search rejected by the browser: {exc}', exc)
+            return None, None
+
+        object_id = self._get_object_id(response)
+        if not object_id:
+            self._not_found(raise_exc, 'No elements found' if find_all else 'Element not found')
+        return object_id, iframe_context or getattr(self, '_iframe_context', None)
+
     async def _find_element(self, by: By, value: str, raise_exc: bool = True) -> WebElement | None:
         """
         Find first element matching selector.
@@ -488,36 +519,10 @@ class FindElementsMixin:
             ElementNotFound: If element not found and raise_exc=True.
         """
         logger.debug('_find_element(): by=%s, value=%s, raise_exc=%s', by, value, raise_exc)
-        iframe_context = None
-        if getattr(self, 'is_iframe', False):
-            element_self = cast('WebElement', self)
-            iframe_context = await element_self.iframe_context()
-
-        if iframe_context:
-            command = self._get_find_element_command(
-                by,
-                value,
-                object_id=iframe_context.document_object_id or '',
-                execution_context_id=iframe_context.execution_context_id,
-            )
-        elif hasattr(self, '_object_id'):
-            command = self._get_find_element_command(by, value, self._object_id)
-        else:
-            command = self._get_find_element_command(by, value)
-
-        try:
-            response_for_command: (
-                EvaluateResponse | CallFunctionOnResponse
-            ) = await self._execute_command(command)
-        except CommandFailed as exc:
-            self._not_found(raise_exc, f'Element search rejected by the browser: {exc}', exc)
+        object_id, context = await self._find_object(by, value, find_all=False, raise_exc=raise_exc)
+        if not object_id:
             return None
 
-        if not self._has_object_id_key(response_for_command):
-            self._not_found(raise_exc, 'Element not found')
-            return None
-
-        object_id = response_for_command['result']['result']['objectId']
         attributes = await self._get_object_attributes(object_id=object_id)
         logger.debug('_find_element() found object_id=%s', object_id)
         element = create_web_element(
@@ -528,9 +533,7 @@ class FindElementsMixin:
             attributes,
             mouse=getattr(self, '_mouse', None),
         )
-        self._apply_iframe_context_to_element(
-            element, iframe_context or getattr(self, '_iframe_context', None)
-        )
+        self._apply_iframe_context_to_element(element, context)
         return element
 
     async def _find_elements(self, by: By, value: str, raise_exc: bool = True) -> list[WebElement]:
@@ -553,44 +556,17 @@ class FindElementsMixin:
             ElementNotFound: If no elements found and raise_exc=True.
         """
         logger.debug('_find_elements(): by=%s, value=%s, raise_exc=%s', by, value, raise_exc)
-        iframe_context = None
-        if getattr(self, 'is_iframe', False):
-            element_self = cast('WebElement', self)
-            iframe_context = await element_self.iframe_context()
-
-        if iframe_context:
-            command = self._get_find_elements_command(
-                by,
-                value,
-                object_id=iframe_context.document_object_id or '',
-                execution_context_id=iframe_context.execution_context_id,
-            )
-        elif hasattr(self, '_object_id'):
-            command = self._get_find_elements_command(by, value, self._object_id)
-        else:
-            command = self._get_find_elements_command(by, value)
-
-        try:
-            response_for_command: (
-                EvaluateResponse | CallFunctionOnResponse
-            ) = await self._execute_command(command)
-        except CommandFailed as exc:
-            self._not_found(raise_exc, f'Element search rejected by the browser: {exc}', exc)
+        object_id, context = await self._find_object(by, value, find_all=True, raise_exc=raise_exc)
+        if not object_id:
             return []
 
-        if not self._has_object_id_key(response_for_command):
-            self._not_found(raise_exc, 'No elements found')
-            return []
-
-        object_id = response_for_command['result']['result']['objectId']
         try:
             object_ids = await self._collection_object_ids(object_id)
         except CommandFailed as exc:
             self._not_found(raise_exc, f'Element list vanished before it was read: {exc}', exc)
             return []
 
-        inherited_context = iframe_context or getattr(self, '_iframe_context', None)
-        elements = await self._wrap_elements(object_ids, by, value, inherited_context)
+        elements = await self._wrap_elements(object_ids, by, value, context)
         logger.debug('_find_elements() returning %s elements', len(elements))
         return elements
 
@@ -634,7 +610,8 @@ class FindElementsMixin:
         if execution_context_id is None and iframe_context:
             if not iframe_context.document_object_id:
                 execution_context_id = iframe_context.execution_context_id
-        element_root = hasattr(self, '_object_id') and not getattr(self, 'is_iframe', False)
+        element_id = getattr(self, '_object_id', None)
+        element_root = element_id is not None and not getattr(self, 'is_iframe', False)
         if execution_context_id is not None and not element_root:
             command = RuntimeCommands.call_function_on(
                 function_declaration=(
@@ -647,8 +624,8 @@ class FindElementsMixin:
         else:
             if iframe_context:
                 root_object_id = iframe_context.document_object_id or ''
-            elif hasattr(self, '_object_id'):
-                root_object_id = self._object_id
+            elif element_id is not None:
+                root_object_id = element_id
             else:
                 root_object_id = await self._document_object_id()
             command = RuntimeCommands.call_function_on(
@@ -679,7 +656,10 @@ class FindElementsMixin:
         response: EvaluateResponse = await self._execute_command(
             RuntimeCommands.evaluate(expression='document', return_by_value=False)
         )
-        return response['result']['result']['objectId']
+        object_id = self._get_object_id(response)
+        if not object_id:
+            raise InvalidResponse('Cannot resolve the document object')
+        return object_id
 
     async def _collection_object_ids(self, object_id: str) -> list[str]:
         """Object ids of the indexed entries of an array-like remote object."""
@@ -687,10 +667,12 @@ class FindElementsMixin:
             RuntimeCommands.get_properties(object_id=object_id)
         )
         object_ids: list[str] = []
-        for query in query_response.get('result', {}).get('result', []):
-            if not (query['name'].isdigit() and 'objectId' in query['value']):
+        for prop in query_response['result'].get('result', []):
+            if not prop['name'].isdigit() or 'value' not in prop:
                 continue
-            object_ids.append(query['value']['objectId'])
+            child_id = prop['value'].get('objectId')
+            if child_id:
+                object_ids.append(child_id)
         return object_ids
 
     async def _wrap_elements(
@@ -905,10 +887,7 @@ class FindElementsMixin:
         self, command: Command[T_CommandParams, T_CommandResponse]
     ) -> T_CommandResponse:
         """Execute CDP command via resolved handler (60s timeout)."""
-        handler, session_id = self._resolve_routing()
-        if session_id:
-            command['sessionId'] = session_id
-        return await handler.execute_command(command, timeout=60)
+        return await self.execute_command(command)
 
     async def _execute_commands(
         self, commands: Sequence[Command[T_CommandParams, T_CommandResponse]]
@@ -1092,8 +1071,6 @@ class FindElementsMixin:
             raise ElementNotFound() from cause
 
     @staticmethod
-    def _has_object_id_key(response: EvaluateResponse | CallFunctionOnResponse) -> bool:
-        """
-        Check if response has objectId key.
-        """
-        return bool(response.get('result', {}).get('result', {}).get('objectId'))
+    def _get_object_id(response: EvaluateResponse | CallFunctionOnResponse) -> str | None:
+        """Read the optional handle of a remote object."""
+        return response.get('result', {}).get('result', {}).get('objectId')

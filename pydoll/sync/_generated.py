@@ -117,9 +117,9 @@ from pydoll.commands import DomCommands, RuntimeCommands
 from pydoll.connection.connection_handler import ConnectionHandler
 from pydoll.constants import By, Scripts
 from pydoll.elements.utils import SelectorParser
-from pydoll.exceptions import CommandFailed, ElementNotFound, ScriptException, WaitElementTimeout
+from pydoll.exceptions import CommandFailed, ElementNotFound, InvalidResponse, ScriptException, WaitElementTimeout
 from pydoll.utils import PollInterval
-from typing import Literal
+from typing import Any, Literal
 from pydoll.protocol.base import Command, T_CommandParams, T_CommandResponse
 from pydoll.protocol.dom.methods import DescribeNodeResponse
 from pydoll.protocol.dom.types import Node
@@ -128,17 +128,16 @@ from pydoll.protocol.runtime.types import CallArgument
 from pydoll.elements.mixins.find_elements_mixin import FindElementsMixin
 from pydoll.commands import DomCommands, InputCommands, PageCommands, RuntimeCommands
 from pydoll.constants import PRESSED_POINTER_FORCE, Scripts
-from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, ElementNotAFileInput, ElementNotFound, ElementNotInteractable, ElementNotVisible, InvalidFileExtension, InvalidIFrame, MissingScreenshotPath, ShadowRootNotFound, WaitElementTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, ElementNotAFileInput, ElementNotFound, ElementNotInteractable, ElementNotVisible, InvalidFileExtension, InvalidIFrame, InvalidResponse, MissingScreenshotPath, ShadowRootNotFound, WaitElementTimeout, WebSocketConnectionClosed
 from pydoll.interactions.iframe import IFrameContext, IFrameContextResolver
 from pydoll.protocol.dom.types import Rect, ShadowRootType
 from pydoll.protocol.input.types import MOUSE_BUTTON_MASK, MouseButton, MouseEventType
 from pydoll.protocol.page.types import ScreenshotFormat, Viewport
-from pydoll.protocol.runtime.methods import CallFunctionOnResponse, EvaluateResponse, GetPropertiesResponse, SerializationOptions
+from pydoll.protocol.runtime.methods import CallFunctionOnResponse, EvaluateResponse, SerializationOptions
 from pydoll.utils import PollInterval, decode_base64_to_bytes, extract_text_from_html, is_script_already_function
 from pydoll.protocol.dom.methods import DescribeNodeResponse, GetBoxModelResponse, GetOuterHTMLResponse, ResolveNodeResponse
 from pydoll.protocol.dom.types import Quad
 from pydoll.protocol.page.methods import CaptureScreenshotResponse
-from pydoll.protocol.runtime.methods import GetPropertiesResponse
 from pydoll.commands import DomCommands
 from pydoll.protocol.dom.types import ShadowRootType
 from pydoll.protocol.dom.methods import GetOuterHTMLResponse
