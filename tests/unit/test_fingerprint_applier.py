@@ -17,8 +17,6 @@ from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.browser.tab import Tab
 from pydoll.exceptions import FingerprintContextConflict
 
-pytestmark = pytest.mark.asyncio
-
 UA = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
     'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36'
@@ -47,6 +45,7 @@ class TestAcceptLanguage:
         assert FingerprintApplier._build_accept_language({'locale': {'languages': []}}) is None
 
 
+@pytest.mark.asyncio
 class TestDeviceMetrics:
     async def test_inner_dims_drive_viewport(self, fp_tab, fake_conn):
         screen = {'width': 1920, 'height': 1080, 'inner_width': 1900, 'inner_height': 1000}
@@ -68,6 +67,7 @@ class TestDeviceMetrics:
         assert params['screenHeight'] == 1080
 
 
+@pytest.mark.asyncio
 class TestMediaFeatures:
     async def test_features_mapped_to_css_names(self, fp_tab, fake_conn):
         await FingerprintApplier(fp_tab)._apply_media_features({
@@ -89,6 +89,7 @@ class TestMediaFeatures:
         assert not fake_conn.commands_for('Emulation.setEmulatedMedia')
 
 
+@pytest.mark.asyncio
 class TestIdempotency:
     async def test_repeat_identical_apply_is_noop(self, fp_tab, fake_conn):
         fingerprint = {'user_agent': UA, 'hardware': {'device_memory': 8}}
@@ -113,6 +114,7 @@ class TestIdempotency:
             await fp_tab.apply_fingerprint({'user_agent': UA, 'hardware': {'device_memory': 16}})
 
 
+@pytest.mark.asyncio
 class TestUserAgentOptionConflict:
     async def test_warns_when_option_differs(self, fp_tab, caplog):
         fp_tab._browser.options.add_argument('--user-agent=Mozilla/5.0 Different/1.0')
@@ -126,6 +128,7 @@ class TestUserAgentOptionConflict:
         assert not any('--user-agent' in r.message for r in caplog.records)
 
 
+@pytest.mark.asyncio
 class TestWorkerHandlerCleanup:
     async def test_delete_context_removes_worker_callback(self, fake_conn):
         chrome = Chrome()
@@ -237,6 +240,7 @@ class TestPrimaryScreenId:
         assert FingerprintApplier._primary_screen_id({'result': {'screenInfos': []}}) is None
 
 
+@pytest.mark.asyncio
 class TestHeadlessScreen:
     async def test_headless_emits_update_screen(self, fp_tab, fake_conn):
         fp_tab._browser.options.headless = True
@@ -344,6 +348,7 @@ class TestHeadlessScreen:
         assert fake_conn.commands_for('Emulation.updateScreen')
 
 
+@pytest.mark.asyncio
 class TestCrossOriginIframes:
     """The ``cross_origin_iframes`` option that reaches OOPIF targets.
 
@@ -424,6 +429,7 @@ class TestCrossOriginIframes:
         assert 'Runtime.runIfWaitingForDebugger' in methods
 
 
+@pytest.mark.asyncio
 class TestNativeFirst:
     """Signals with a CDP path are applied natively; the JS script never carries them."""
 
@@ -567,6 +573,7 @@ class TestScreenNativePaths:
         'device_pixel_ratio': 1.0,
     }
 
+    @pytest.mark.asyncio
     async def test_headless_screen_is_fully_native(self, fp_tab, fake_conn):
         fp_tab._browser.options.headless = True
         fake_conn.set_response(
@@ -584,6 +591,7 @@ class TestScreenNativePaths:
         assert bounds['bounds']['height'] == 1040
         assert not fake_conn.commands_for('Page.addScriptToEvaluateOnNewDocument')
 
+    @pytest.mark.asyncio
     async def test_headful_keeps_screen_override_and_js_extras(self, fp_tab, fake_conn):
         fp_tab._browser.options.headless = False
         fake_conn.set_response('Browser.getWindowForTarget', {'windowId': 7, 'bounds': {}})
@@ -597,6 +605,7 @@ class TestScreenNativePaths:
         assert 'availHeight' in script['source']
         assert 'outerWidth' not in script['source']
 
+    @pytest.mark.asyncio
     async def test_headless_fractional_dpr_overrides_dpr_without_screen_size(
         self, fp_tab, fake_conn
     ):
@@ -613,6 +622,7 @@ class TestScreenNativePaths:
         assert metrics['width'] == 0
         assert 'screenWidth' not in metrics
 
+    @pytest.mark.asyncio
     async def test_headless_mobile_keeps_viewport_override(self, fp_tab, fake_conn):
         fp_tab._browser.options.headless = True
         fake_conn.set_response(
@@ -633,6 +643,7 @@ class TestScreenNativePaths:
         assert metrics['width'] == 384
         assert 'screenWidth' not in metrics
 
+    @pytest.mark.asyncio
     async def test_no_window_bounds_without_outer_size(self, fp_tab, fake_conn):
         await fp_tab.apply_fingerprint({'screen': {'width': 1920, 'height': 1080}})
         assert not fake_conn.commands_for('Browser.getWindowForTarget')
@@ -663,6 +674,7 @@ class TestScriptFetchOverride:
         }
     }
 
+    @pytest.mark.asyncio
     async def test_enables_fetch_for_other_resources_once(self, fp_tab, fake_conn):
         await fp_tab.apply_fingerprint({'user_agent': UA, 'locale': {'languages': ['en-US', 'en']}})
         enables = fake_conn.commands_for('Fetch.enable')
@@ -672,6 +684,7 @@ class TestScriptFetchOverride:
         assert pattern['requestStage'] == 'Request'
         assert fake_conn.callbacks_for('Fetch.requestPaused')
 
+    @pytest.mark.asyncio
     async def test_paused_script_fetch_gets_profile_headers(self, fp_tab, fake_conn):
         await fp_tab.apply_fingerprint({'user_agent': UA, 'locale': {'languages': ['en-US', 'en']}})
         for callback in fake_conn.callbacks_for('Fetch.requestPaused'):
@@ -697,6 +710,7 @@ class TestScriptFetchOverride:
         )
         return chrome, first, second
 
+    @pytest.mark.asyncio
     async def test_worker_target_id_resolves_its_context_fingerprint(self, fake_conn):
         """The frameId of a service worker script fetch is the worker target's id,
         so the context comes from Target.getTargetInfo, not from a tab lookup."""
@@ -727,6 +741,7 @@ class TestScriptFetchOverride:
         assert '150' in headers['User-Agent']
         assert headers['Accept-Language'] == 'pt-BR,pt;q=0.9'
 
+    @pytest.mark.asyncio
     async def test_request_continues_untouched_without_a_matching_profile(self, fake_conn):
         chrome, first, second = self._two_contexts(fake_conn)
         await first.apply_fingerprint({'user_agent': UA})
@@ -742,6 +757,7 @@ class TestScriptFetchOverride:
         params = fake_conn.last_command('Fetch.continueRequest')['params']
         assert 'headers' not in params
 
+    @pytest.mark.asyncio
     async def test_fetch_override_registered_once_per_browser(self, fake_conn):
         chrome, first, second = self._two_contexts(fake_conn)
         await first.apply_fingerprint({'user_agent': UA})
@@ -756,6 +772,7 @@ class TestScriptFetchOverride:
         )
 
 
+@pytest.mark.asyncio
 class TestLaunchIdentity:
     UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.83 Safari/537.36'
     REDUCED = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36'
