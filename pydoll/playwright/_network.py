@@ -11,7 +11,7 @@ import mimetypes
 import re
 from json import dumps as json_dumps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeAlias, cast
 from urllib.parse import parse_qs
 
 from pydoll.commands import NetworkCommands
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-RouteHandler = Callable[['Route'], Any] | Callable[['Route', 'Request'], Any]
+RouteHandler: TypeAlias = Callable[['Route'], Any] | Callable[['Route', 'Request'], Any]
 
 _ERROR_REASONS = {
     'aborted': ErrorReason.ABORTED,
