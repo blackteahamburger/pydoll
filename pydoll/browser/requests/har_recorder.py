@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timezone
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from pydoll.commands.network_commands import NetworkCommands
@@ -98,15 +98,14 @@ class HarRecorder:
 
         self._start_time = datetime.now(tz=timezone.utc)
 
-        _cb = Callable[[dict], Any]
-        events_and_handlers: list[tuple[str, _cb]] = [
-            (NetworkEvent.REQUEST_WILL_BE_SENT, cast(_cb, self._on_request_will_be_sent)),
-            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, cast(_cb, self._on_request_extra_info)),
-            (NetworkEvent.RESPONSE_RECEIVED, cast(_cb, self._on_response_received)),
-            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, cast(_cb, self._on_response_extra_info)),
-            (NetworkEvent.DATA_RECEIVED, cast(_cb, self._on_data_received)),
-            (NetworkEvent.LOADING_FINISHED, cast(_cb, self._on_loading_finished)),
-            (NetworkEvent.LOADING_FAILED, cast(_cb, self._on_loading_failed)),
+        events_and_handlers: list[tuple[str, Callable[[Any], None]]] = [
+            (NetworkEvent.REQUEST_WILL_BE_SENT, self._on_request_will_be_sent),
+            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, self._on_request_extra_info),
+            (NetworkEvent.RESPONSE_RECEIVED, self._on_response_received),
+            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, self._on_response_extra_info),
+            (NetworkEvent.DATA_RECEIVED, self._on_data_received),
+            (NetworkEvent.LOADING_FINISHED, self._on_loading_finished),
+            (NetworkEvent.LOADING_FAILED, self._on_loading_failed),
         ]
 
         for event_name, handler in events_and_handlers:
