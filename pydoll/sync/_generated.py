@@ -44,6 +44,8 @@ import shutil
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from functools import partial
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 from pydoll.browser.managers import BrowserProcessManager, ProxyManager, TempDirectoryManager
@@ -78,7 +80,6 @@ import contextlib
 import io
 import zipfile
 from contextlib import asynccontextmanager
-from pathlib import Path
 from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, TypeVar, cast
 import aiofiles
