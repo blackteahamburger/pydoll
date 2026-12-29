@@ -59,7 +59,7 @@ class FetchCommands:
     def continue_request(
         request_id: str,
         url: str | None = None,
-        method: 'RequestMethod' | None = None,
+        method: RequestMethod | None = None,
         post_data: str | None = None,
         headers: list['HeaderEntry'] | None = None,
         intercept_response: bool | None = None,
@@ -154,8 +154,8 @@ class FetchCommands:
     def enable(
         handle_auth_requests: bool,
         url_pattern: str = '*',
-        resource_type: 'ResourceType' | None = None,
-        request_stage: 'RequestStage' | None = None,
+        resource_type: ResourceType | None = None,
+        request_stage: RequestStage | None = None,
     ) -> EnableCommand:
         """
         Creates a command to enable fetch interception.
