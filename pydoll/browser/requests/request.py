@@ -140,7 +140,15 @@ class Request:
             stack.callback(self._requests_received.clear)
             stack.callback(self._requests_sent.clear)
             try:
-                await self._register_callbacks(stack)
+                await stack.enter_async_context(
+                    self.tab._listen_for_events(
+                        'network',
+                        (NetworkEvent.REQUEST_WILL_BE_SENT, self._requests_sent.append),
+                        (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, self._requests_sent.append),
+                        (NetworkEvent.RESPONSE_RECEIVED, self._requests_received.append),
+                        (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, self._requests_received.append),
+                    )
+                )
                 result = await self._execute_fetch_request(final_url, options)
             except Exception as exc:
                 logger.error(f'Request failed: {exc}')
@@ -412,22 +420,6 @@ class Request:
             cookies=cookies,
             url=result_value['url'],
         )
-
-    async def _register_callbacks(self, stack: AsyncExitStack) -> None:
-        """Register each cleanup as soon as its listener is installed."""
-        if not self.tab.network_events_enabled:
-            await self.tab.enable_network_events()
-            stack.push_async_callback(self.tab.disable_network_events)
-
-        listeners: list[tuple[str, Callable[[Any], None]]] = [
-            (NetworkEvent.REQUEST_WILL_BE_SENT, self._requests_sent.append),
-            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, self._requests_sent.append),
-            (NetworkEvent.RESPONSE_RECEIVED, self._requests_received.append),
-            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, self._requests_received.append),
-        ]
-        for event, listener in listeners:
-            callback_id = await self.tab.on(event, listener)
-            stack.push_async_callback(self.tab.remove_callback, callback_id)
 
     def _extract_received_headers(self) -> list[HeaderEntry]:
         """Extract headers from response network events.

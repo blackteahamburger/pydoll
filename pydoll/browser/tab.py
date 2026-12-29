@@ -186,8 +186,8 @@ class Tab(FindElementsMixin):
         self._browser_context_id = browser_context_id
         self._connection_handler = connection_handler or self._get_connection_handler()
         self._page_load_state: PageLoadState | None = None
-        self._wait_domain_lock = asyncio.Lock()
-        self._wait_domain_users: dict[str, int] = {}
+        self._event_domain_lock = asyncio.Lock()
+        self._event_domain_users: dict[str, int] = {}
         self._page_events_enabled = False
         self._network_events_enabled = False
         self._fetch_events_enabled = False
@@ -1123,13 +1123,9 @@ class Tab(FindElementsMixin):
             await interval.wait()
 
     @asynccontextmanager
-    async def _listen_for_events(
-        self,
-        domain: Literal['page', 'network'],
-        *listeners: tuple[str, Callable[[dict[str, Any]], None]],
-    ) -> AsyncGenerator[None, None]:
-        """Share domains enabled by waits and unwind even partial registrations."""
-        async with self._wait_domain_lock:
+    async def _event_domain(self, domain: Literal['page', 'network']) -> AsyncGenerator[None, None]:
+        """Release a domain enabled here only after its last user exits."""
+        async with self._event_domain_lock:
             if domain == 'page':
                 enabled = self.page_events_enabled
                 enable, disable = self.enable_page_events, self.disable_page_events
@@ -1138,28 +1134,41 @@ class Tab(FindElementsMixin):
                 enable, disable = self.enable_network_events, self.disable_network_events
 
             if not enabled:
-                await enable()
-                self._wait_domain_users[domain] = 0
-            managed = domain in self._wait_domain_users
+                try:
+                    await enable()
+                except asyncio.CancelledError:
+                    # The browser may already have accepted the enable command.
+                    with contextlib.suppress(Exception):
+                        await disable()
+                    raise
+                self._event_domain_users.setdefault(domain, 0)
+            managed = domain in self._event_domain_users
             if managed:
-                self._wait_domain_users[domain] += 1
+                self._event_domain_users[domain] += 1
 
-        callback_ids = []
         try:
-            for event, listener in listeners:
-                callback_ids.append(await self.on(event, listener))
             yield
         finally:
-            for callback_id in callback_ids:
-                with contextlib.suppress(Exception):
-                    await self.remove_callback(callback_id)
             if managed:
-                async with self._wait_domain_lock:
-                    self._wait_domain_users[domain] -= 1
-                    if not self._wait_domain_users[domain]:
-                        del self._wait_domain_users[domain]
+                async with self._event_domain_lock:
+                    self._event_domain_users[domain] -= 1
+                    if not self._event_domain_users[domain]:
+                        del self._event_domain_users[domain]
                         with contextlib.suppress(Exception):
                             await disable()
+
+    @asynccontextmanager
+    async def _listen_for_events(
+        self,
+        domain: Literal['page', 'network'],
+        *listeners: tuple[str, CDPCallback],
+    ) -> AsyncGenerator[None, None]:
+        """Unregister only listeners installed here, even after partial setup."""
+        async with self._event_domain(domain), contextlib.AsyncExitStack() as stack:
+            for event, listener in listeners:
+                callback_id = await self.on(event, listener)
+                stack.push_async_callback(self.remove_callback, callback_id)
+            yield
 
     async def wait_for_network_idle(self, idle_time: float = 0.5, timeout: float = 30) -> None:
         """
@@ -1576,11 +1585,7 @@ class Tab(FindElementsMixin):
 
         logger.info('Saving page bundle: path=%s, inline=%s', path, inline_assets)
 
-        page_was_enabled = self.page_events_enabled
-        if not page_was_enabled:
-            await self.enable_page_events()
-
-        try:
+        async with self._event_domain('page'):
             tree_response: GetResourceTreeResponse = await self._execute_command(
                 PageCommands.get_resource_tree()
             )
@@ -1603,9 +1608,6 @@ class Tab(FindElementsMixin):
             async with aiofiles.open(path, 'wb') as f:
                 await f.write(buf.getvalue())
             logger.info('Page bundle saved to: %s', path)
-        finally:
-            if not page_was_enabled:
-                await self.disable_page_events()
 
     async def _fetch_document_html(self, frame_tree: FrameResourceTree) -> str:
         """Fetch the main document HTML from the frame tree."""
@@ -1902,14 +1904,12 @@ class Tab(FindElementsMixin):
                 )
                 upload = asyncio.create_task(self._execute_command(command))
 
-        async with contextlib.AsyncExitStack() as stack:
-            if not self.page_events_enabled:
-                await self.enable_page_events()
-                stack.push_async_callback(self.disable_page_events)
+        async with self._event_domain('page'), contextlib.AsyncExitStack() as stack:
             if not self.intercept_file_chooser_dialog_enabled:
-                await self.enable_intercept_file_chooser_dialog()
                 stack.push_async_callback(self.disable_intercept_file_chooser_dialog)
+                await self.enable_intercept_file_chooser_dialog()
 
+            # Stop listening before turning interception off, even on cancellation.
             callback_id = await self.on(PageEvent.FILE_CHOOSER_OPENED, event_handler)
             stack.push_async_callback(self.remove_callback, callback_id)
             try:
@@ -1948,12 +1948,7 @@ class Tab(FindElementsMixin):
                 )
                 handler.add_done_callback(lambda _: finished.set())
 
-        async with contextlib.AsyncExitStack() as stack:
-            if not self.page_events_enabled:
-                await self.enable_page_events()
-                stack.push_async_callback(self.disable_page_events)
-            callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, on_load)
-            stack.push_async_callback(self.remove_callback, callback_id)
+        async with self._listen_for_events('page', (PageEvent.LOAD_EVENT_FIRED, on_load)):
             try:
                 yield
                 with contextlib.suppress(asyncio.TimeoutError):
@@ -2006,9 +2001,6 @@ class Tab(FindElementsMixin):
                 behavior=DownloadBehavior.DEFAULT,
                 browser_context_id=self._browser_context_id,
             )
-            if not self.page_events_enabled:
-                await self.enable_page_events()
-                stack.push_async_callback(self.disable_page_events)
 
             loop = asyncio.get_running_loop()
             will_begin: asyncio.Future[bool] = loop.create_future()
@@ -2035,10 +2027,13 @@ class Tab(FindElementsMixin):
                     )
                     done.set_result(True)
 
-            begin_id = await self.on(PageEvent.DOWNLOAD_WILL_BEGIN, on_will_begin)
-            stack.push_async_callback(self.remove_callback, begin_id)
-            progress_id = await self.on(PageEvent.DOWNLOAD_PROGRESS, on_progress)
-            stack.push_async_callback(self.remove_callback, progress_id)
+            await stack.enter_async_context(
+                self._listen_for_events(
+                    'page',
+                    (PageEvent.DOWNLOAD_WILL_BEGIN, on_will_begin),
+                    (PageEvent.DOWNLOAD_PROGRESS, on_progress),
+                )
+            )
             handle = DownloadHandle(state, will_begin, done, download_timeout)
             yield handle
             try:
