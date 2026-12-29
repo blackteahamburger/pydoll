@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import socket
+from collections.abc import Iterator
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -61,7 +62,7 @@ class TextExtractor(HTMLParser):
         if not self._skip:
             self._parts.append(unescape(data))
 
-    def get_strings(self, strip: bool):
+    def get_strings(self, strip: bool) -> Iterator[str]:
         """
         Yields all collected visible text fragments.
 
@@ -69,7 +70,7 @@ class TextExtractor(HTMLParser):
             strip (bool): Whether to strip leading/trailing whitespace from each fragment.
 
         Yields:
-            str: Visible text fragments.
+            Each visible text fragment in document order.
         """
         for text in self._parts:
             yield text.strip() if strip else text

@@ -1289,8 +1289,13 @@ class Tab(SyncBase[_TabImpl]):
         loading overlay, a "saving" badge, a modal that closes on its own.
 
         Args:
-            id, class_name, name, tag_name, text, **attributes: Criteria, as in ``find()``.
+            id: Element ID.
+            class_name: CSS class.
+            name: Name attribute.
+            tag_name: HTML tag.
+            text: Text to match.
             timeout: Maximum seconds to wait.
+            **attributes: Additional HTML attributes, as in ``find()``.
 
         Raises:
             WaitTimeout: If a matching element is still present after ``timeout``.
@@ -2001,8 +2006,7 @@ class WebElement(SyncBase[_WebElementImpl]):
                 parent as this element and match the tag filter criteria.
 
         Raises:
-            ElementNotFound: If no sibling elements are found for this element
-            and raise_exc is True.
+            ElementNotFound: If no sibling matches and ``raise_exc`` is true.
         """
         return mapping.from_impl(self._run(self._impl.get_siblings_elements(tag_filter=mapping.to_impl(tag_filter), raise_exc=mapping.to_impl(raise_exc))))
 
@@ -2808,7 +2812,7 @@ class Request(SyncBase[_RequestImpl]):
     def tab(self, value: Any) -> None:
         self._impl.tab = mapping.to_impl(value)
 
-    def request(self, method: str, url: str, params: dict[str, str] | None=None, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, headers: list[HeaderEntry] | None=None, **kwargs) -> Response:
+    def request(self, method: str, url: str, params: dict[str, str] | None=None, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, headers: list[HeaderEntry] | None=None, **kwargs: Any) -> Response:
         """Execute an HTTP request in the browser's JavaScript context.
 
         This method uses the browser's fetch API to make requests, inheriting all
@@ -2846,7 +2850,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.request(method=mapping.to_impl(method), url=mapping.to_impl(url), params=mapping.to_impl(params), data=mapping.to_impl(data), json=mapping.to_impl(json), headers=mapping.to_impl(headers), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def get(self, url: str, params: dict[str, str] | None=None, **kwargs) -> Response:
+    def get(self, url: str, params: dict[str, str] | None=None, **kwargs: Any) -> Response:
         """Execute a GET request for retrieving data.
 
         Args:
@@ -2859,7 +2863,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.get(url=mapping.to_impl(url), params=mapping.to_impl(params), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def post(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs) -> Response:
+    def post(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs: Any) -> Response:
         """Execute a POST request for creating or submitting data.
 
         Args:
@@ -2873,7 +2877,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.post(url=mapping.to_impl(url), data=mapping.to_impl(data), json=mapping.to_impl(json), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def put(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs) -> Response:
+    def put(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs: Any) -> Response:
         """Execute a PUT request for updating/replacing resources.
 
         Args:
@@ -2887,7 +2891,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.put(url=mapping.to_impl(url), data=mapping.to_impl(data), json=mapping.to_impl(json), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def patch(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs) -> Response:
+    def patch(self, url: str, data: dict | list | tuple | str | bytes | None=None, json: dict[str, Any] | None=None, **kwargs: Any) -> Response:
         """Execute a PATCH request for partial resource updates.
 
         Args:
@@ -2901,7 +2905,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.patch(url=mapping.to_impl(url), data=mapping.to_impl(data), json=mapping.to_impl(json), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def delete(self, url: str, **kwargs) -> Response:
+    def delete(self, url: str, **kwargs: Any) -> Response:
         """Execute a DELETE request for removing resources.
 
         Args:
@@ -2913,7 +2917,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.delete(url=mapping.to_impl(url), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def head(self, url: str, **kwargs) -> Response:
+    def head(self, url: str, **kwargs: Any) -> Response:
         """Execute a HEAD request to retrieve only response headers.
 
         Useful for checking resource existence, size, or modification date
@@ -2928,7 +2932,7 @@ class Request(SyncBase[_RequestImpl]):
         """
         return mapping.from_impl(self._run(self._impl.head(url=mapping.to_impl(url), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def options(self, url: str, **kwargs) -> Response:
+    def options(self, url: str, **kwargs: Any) -> Response:
         """Execute an OPTIONS request to check allowed methods and capabilities.
 
         Used for CORS preflight checks and discovering server capabilities.
