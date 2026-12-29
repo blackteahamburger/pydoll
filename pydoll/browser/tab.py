@@ -19,7 +19,6 @@ from typing import (
     Callable,
     TypeVar,
     cast,
-    overload,
 )
 
 import aiofiles
@@ -62,6 +61,7 @@ from pydoll.exceptions import (
 from pydoll.extractor.engine import ExtractionEngine
 from pydoll.interactions import KeyboardAPI, MouseAPI, ScrollAPI
 from pydoll.interactions.iframe import IFrameContext
+from pydoll.protocol.base import CDPCallback
 from pydoll.protocol.browser.types import DownloadBehavior, DownloadProgressState
 from pydoll.protocol.dom.types import Node, ShadowRootType
 from pydoll.protocol.inspector.events import InspectorEvent
@@ -1855,7 +1855,7 @@ class Tab(FindElementsMixin):
         logger.info('Waiting for file chooser to open')
         await self.on(
             PageEvent.FILE_CHOOSER_OPENED,
-            cast(Callable[[dict], Any], event_handler),
+            event_handler,
             temporary=True,
         )
 
@@ -1989,12 +1989,12 @@ class Tab(FindElementsMixin):
 
         await self.on(
             PageEvent.DOWNLOAD_WILL_BEGIN,
-            cast(Callable[[dict], Awaitable[Any]], on_will_begin),
+            on_will_begin,
             True,
         )
         cb_id_progress = await self.on(
             PageEvent.DOWNLOAD_PROGRESS,
-            cast(Callable[[dict], Awaitable[Any]], on_progress),
+            on_progress,
             False,
         )
 
@@ -2044,20 +2044,7 @@ class Tab(FindElementsMixin):
         if not page_events_was_enabled:
             await self.disable_page_events()
 
-    @overload
-    async def on(
-        self, event_name: str, callback: Callable[[dict], Any], temporary: bool = False
-    ) -> int: ...
-    @overload
-    async def on(
-        self, event_name: str, callback: Callable[[dict], Awaitable[Any]], temporary: bool = False
-    ) -> int: ...
-    async def on(
-        self,
-        event_name,
-        callback,
-        temporary=False,
-    ) -> int:
+    async def on(self, event_name: str, callback: CDPCallback, temporary: bool = False) -> int:
         """
         Register CDP event listener.
 
