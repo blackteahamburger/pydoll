@@ -9,7 +9,7 @@ import shutil
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, overload
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 from pydoll.browser.managers import (
@@ -37,6 +37,7 @@ from pydoll.exceptions import (
     NoValidTabFound,
     PydollException,
 )
+from pydoll.protocol.base import CDPCallback
 from pydoll.protocol.browser.types import DownloadBehavior
 from pydoll.protocol.fetch.events import FetchEvent
 from pydoll.protocol.fetch.types import AuthChallengeResponseType
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
         GetWindowForTargetResponse,
     )
     from pydoll.protocol.browser.types import Bounds, PermissionType
-    from pydoll.protocol.fetch.events import RequestPausedEvent
+    from pydoll.protocol.fetch.events import AuthRequiredEvent, RequestPausedEvent
     from pydoll.protocol.fetch.types import HeaderEntry
     from pydoll.protocol.fingerprint.types import FingerprintConfig
     from pydoll.protocol.network.types import (
@@ -719,15 +720,7 @@ class Browser(ABC):  # noqa: PLR0904
         logger.info('Resetting permissions (context=%s)', browser_context_id)
         return await self._execute_command(BrowserCommands.reset_permissions(browser_context_id))
 
-    @overload
-    async def on(
-        self, event_name: str, callback: Callable[[Any], Any], temporary: bool = False
-    ) -> int: ...
-    @overload
-    async def on(
-        self, event_name: str, callback: Callable[[Any], Awaitable[Any]], temporary: bool = False
-    ) -> int: ...
-    async def on(self, event_name, callback, temporary: bool = False) -> int:
+    async def on(self, event_name: str, callback: CDPCallback, temporary: bool = False) -> int:
         """
         Register CDP event listener at browser level.
 
@@ -882,7 +875,7 @@ class Browser(ABC):  # noqa: PLR0904
 
     async def _continue_request_with_auth_callback(
         self,
-        event: RequestPausedEvent,
+        event: AuthRequiredEvent,
         proxy_username: str | None,
         proxy_password: str | None,
     ):
@@ -913,7 +906,7 @@ class Browser(ABC):  # noqa: PLR0904
 
     @staticmethod
     async def _tab_continue_request_with_auth_callback(
-        event: RequestPausedEvent,
+        event: AuthRequiredEvent,
         tab: Tab,
         proxy_username: str | None,
         proxy_password: str | None,

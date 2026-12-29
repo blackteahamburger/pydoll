@@ -3,17 +3,17 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
+from pydoll.protocol.base import CDPCallback, CDPEvent
 from pydoll.protocol.page.events import (
     JavascriptDialogOpeningEvent,
     JavascriptDialogOpeningEventParams,
 )
 
 if TYPE_CHECKING:
-    from typing import Any, Callable
+    from typing import Callable
 
-    from pydoll.protocol.base import CDPEvent
     from pydoll.protocol.network.events import RequestWillBeSentEvent
 
 logger = logging.getLogger(__name__)
@@ -51,7 +51,7 @@ class EventsManager:
         if self._worker_task is None or self._worker_task.done():
             self._worker_task = asyncio.create_task(self._process_event_queue())
 
-    def enqueue_event(self, event_data: CDPEvent) -> None:
+    def enqueue_event(self, event_data: CDPEvent[Any]) -> None:
         """Queue an event for ordered, non-blocking processing.
 
         Queuing is O(1) and never awaits, so a slow event callback can never
@@ -106,7 +106,7 @@ class EventsManager:
                 self._event_queue.task_done()
 
     def register_callback(
-        self, event_name: str, callback: Callable[[dict], Any], temporary: bool = False
+        self, event_name: str, callback: CDPCallback, temporary: bool = False
     ) -> int:
         """
         Register callback for specific event type.
@@ -150,7 +150,7 @@ class EventsManager:
         logger.info('All callbacks cleared')
         logger.debug('Callbacks store is now empty')
 
-    async def process_event(self, event_data: CDPEvent):
+    async def process_event(self, event_data: CDPEvent[Any]) -> None:
         """
         Process received event and trigger callbacks.
 
@@ -183,7 +183,7 @@ class EventsManager:
 
     @staticmethod
     def _call_sync_callback(
-        cb_id: int, callback: Callable[[CDPEvent], object], event_data: CDPEvent
+        cb_id: int, callback: Callable[[CDPEvent[Any]], object], event_data: CDPEvent[Any]
     ):
         """Run a synchronous callback, keeping a ``CancelledError`` it raises from
         escaping as the worker's own cancellation.
@@ -199,7 +199,7 @@ class EventsManager:
         except asyncio.CancelledError:
             logger.error('Callback %s raised CancelledError (a cancelled future was read)', cb_id)
 
-    async def _trigger_callbacks(self, event_name: str, event_data: CDPEvent):
+    async def _trigger_callbacks(self, event_name: str, event_data: CDPEvent[Any]):
         """Trigger all registered callbacks for event, removing temporary ones."""
         callbacks_to_remove = []
 
