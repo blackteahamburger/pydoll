@@ -113,6 +113,7 @@ from pydoll.protocol.page.methods import CaptureScreenshotResponse, GetNavigatio
 from pydoll.protocol.runtime.methods import EvaluateResponse
 from pydoll.protocol.target.methods import AttachToTargetResponse, GetTargetsResponse
 T = TypeVar('T', bound='ExtractionModel')
+_Match = TypeVar('_Match')
 from typing import TYPE_CHECKING, Sequence, cast, overload
 from pydoll.commands import DomCommands, RuntimeCommands
 from pydoll.connection.connection_handler import ConnectionHandler
