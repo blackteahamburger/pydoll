@@ -35,6 +35,7 @@ from pydoll.commands import (
     TargetCommands,
 )
 from pydoll.connection import ConnectionHandler
+from pydoll.connection.managers.events_manager import BackgroundCallback
 from pydoll.constants import PageLoadState
 from pydoll.elements.mixins import FindElementsMixin
 from pydoll.elements.shadow_root import ShadowRoot
@@ -2077,7 +2078,7 @@ class Tab(FindElementsMixin):
         """
         Register CDP event listener.
 
-        Callback runs in background task to prevent blocking.
+        Callbacks run inline. Awaitable results run in the background.
 
         Args:
             event_name: CDP event name (e.g., 'Page.loadEventFired').
@@ -2091,22 +2092,8 @@ class Tab(FindElementsMixin):
             Corresponding domain must be enabled before events fire.
         """
 
-        async def callback_wrapper(event):
-            asyncio.create_task(callback(event))
-
-        if asyncio.iscoroutinefunction(callback):
-            function_to_register = callback_wrapper
-        else:
-            function_to_register = callback
-
-        logger.debug(
-            'Registering callback on tab: event=%s, temporary=%s, async=%s',
-            event_name,
-            temporary,
-            asyncio.iscoroutinefunction(callback),
-        )
         return await self._connection_handler.register_callback(
-            event_name, function_to_register, temporary
+            event_name, BackgroundCallback(callback), temporary
         )
 
     async def remove_callback(self, callback_id: int):
