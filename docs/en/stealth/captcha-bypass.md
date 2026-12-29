@@ -49,6 +49,12 @@ The context manager waits for the Turnstile widget to appear during the block, c
 
 Replace the URL with the site you are automating. There is no public, stable Turnstile page to point at.
 
+## Interact with a widget already on a test page
+
+Use `await tab.click_cloudflare_turnstile(timeout=5)` on the current document. In the sync API, call `tab.click_cloudflare_turnstile(timeout=5)`. The first lookup starts immediately. A positive timeout is a time budget in seconds. Zero performs one lookup without polling.
+
+The method returns `None` when the click completes and raises `WaitTimeout` when no actionable checkbox appears. Connection failures and cancellation propagate to the caller. Check your own application's response separately. Use test pages and test keys for automated checks.
+
 ## How it finds the checkbox
 
 Pydoll detects Turnstile by polling the page's shadow DOM for the Cloudflare widget: it looks for the shadow root that hosts `challenges.cloudflare.com`, steps into its cross-origin iframe, finds the inner shadow root, and clicks the checkbox as soon as it appears. You don't configure a selector, and there is no click delay to tune.

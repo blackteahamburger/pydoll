@@ -84,7 +84,7 @@ from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.commands import DomCommands, FetchCommands, NetworkCommands, PageCommands, RuntimeCommands, StorageCommands, TargetCommands
 from pydoll.constants import PageLoadState
 from pydoll.elements.mixins import FindElementsMixin
-from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, DownloadTimeout, ElementException, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
 from pydoll.extractor.engine import ExtractionEngine
 from pydoll.interactions.iframe import IFrameContext
 from pydoll.protocol.browser.types import DownloadBehavior, DownloadProgressState
@@ -1611,6 +1611,22 @@ class Tab(SyncBase):
     def clear_callbacks(self):
         """Clear all registered event callbacks."""
         return mapping.from_impl(self._run(self._impl.clear_callbacks()))
+
+    def click_cloudflare_turnstile(self, timeout: float=5) -> None:
+        """Click a Turnstile checkbox on the current page without waiting for a load event.
+
+        The call returns when the browser completes the click. It makes no claim
+        about a token or the application's response.
+
+        Args:
+            timeout: Time budget in seconds, starting with the first lookup.
+                Zero requests a single lookup without polling.
+
+        Raises:
+            WaitTimeout: No actionable checkbox was found within the budget.
+            ValueError: The timeout is negative or non-finite.
+        """
+        self._run(self._impl.click_cloudflare_turnstile(timeout=mapping.to_impl(timeout)))
 
     @overload
     def find(self, id: str | None=..., class_name: str | None=..., name: str | None=..., tag_name: str | None=..., text: str | None=..., timeout: int=..., find_all: Literal[False]=False, raise_exc: Literal[True]=True, **attributes) -> WebElement: ...

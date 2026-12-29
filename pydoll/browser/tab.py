@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import logging
+import math
 import shutil
 import zipfile
 from contextlib import asynccontextmanager
@@ -44,6 +45,7 @@ from pydoll.exceptions import (
     CommandExecutionTimeout,
     CommandFailed,
     DownloadTimeout,
+    ElementException,
     InvalidFileExtension,
     InvalidScriptWithElement,
     InvalidTabInitialization,
@@ -580,13 +582,13 @@ class Tab(FindElementsMixin):
                     DomCommands.resolve_node(backend_node_id=backend_node_id)
                 )
                 shadow_object_id = resolve_response['result']['object']['objectId']
-            except (CommandExecutionTimeout, CommandFailed, WebSocketConnectionClosed, KeyError):
+            except (CommandFailed, KeyError):
                 logger.debug('Failed to resolve shadow root: backend_node_id=%s', backend_node_id)
                 continue
 
             try:
                 host_element = await self._resolve_shadow_host(host_backend_id)
-            except (CommandExecutionTimeout, CommandFailed, WebSocketConnectionClosed, KeyError):
+            except (CommandFailed, KeyError):
                 logger.debug('Failed to resolve shadow host: backend_node_id=%s', host_backend_id)
                 host_element = None
             mode = ShadowRootType(shadow_data.get('shadowRootType', 'open'))
@@ -1882,10 +1884,8 @@ class Tab(FindElementsMixin):
 
         async def handle_turnstile(_: dict):
             try:
-                await self._handle_cloudflare_turnstile(
-                    _,
-                    time_to_wait_captcha=time_to_wait_captcha,
-                )
+                with contextlib.suppress(WaitTimeout):
+                    await self.click_cloudflare_turnstile(timeout=time_to_wait_captcha)
             finally:
                 captcha_processed.set()
 
@@ -2285,7 +2285,7 @@ class Tab(FindElementsMixin):
         ``None`` when the challenge widget has not been injected yet.
         """
         for shadow_root in await self.find_shadow_roots(deep=False):
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(ElementException, WaitElementTimeout):
                 if _CLOUDFLARE_CHALLENGE_DOMAIN in await shadow_root.inner_html():
                     return shadow_root
         return None
@@ -2299,8 +2299,7 @@ class Tab(FindElementsMixin):
         fast (``timeout=0``): any node captured here can go stale while
         Cloudflare re-renders the iframe, and polling locally on a stale node
         both wastes time and can let four sequential waits overrun the caller's
-        deadline. Failing fast lets ``_handle_cloudflare_turnstile`` restart the whole
-        traversal from the top on its next poll.
+        deadline. The next attempt starts from the current document.
         """
         iframe = await shadow_root.query(_CLOUDFLARE_IFRAME_SELECTOR, timeout=0)
         body = await iframe.find(tag_name='body', timeout=0)
@@ -2308,38 +2307,46 @@ class Tab(FindElementsMixin):
         checkbox = await inner_shadow.query(_CLOUDFLARE_CHECKBOX_SELECTOR, timeout=0)
         await checkbox.click()
 
-    async def _handle_cloudflare_turnstile(
-        self,
-        event: dict,
-        time_to_wait_captcha: float = 5,
-    ) -> None:
-        """Locate the Cloudflare Turnstile checkbox through its shadow root and click it.
+    async def click_cloudflare_turnstile(self, timeout: float = 5) -> None:
+        """Click a Turnstile checkbox on the current page without waiting for a load event.
 
-        Polls for the challenge widget and clicks its checkbox, retrying the
-        whole traversal until *time_to_wait_captcha* elapses. Retrying is
-        required because Cloudflare injects the widget after the load event and
-        re-renders the challenge iframe during its proof-of-work, which
-        invalidates any node captured mid-traversal.
+        The call returns when the browser completes the click. It makes no claim
+        about a token or the application's response.
+
+        Args:
+            timeout: Time budget in seconds, starting with the first lookup.
+                Zero requests a single lookup without polling.
+
+        Raises:
+            WaitTimeout: No actionable checkbox was found within the budget.
+            ValueError: The timeout is negative or non-finite.
         """
-        loop = asyncio.get_event_loop()
-        deadline = loop.time() + time_to_wait_captcha
+        if not math.isfinite(timeout) or timeout < 0:
+            raise ValueError('timeout must be finite and non-negative')
+
         last_error: Exception | None = None
-        while True:
-            try:
-                shadow_root = await self._find_cloudflare_shadow_root()
-                if shadow_root is not None:
-                    await self._click_cloudflare_checkbox(shadow_root)
-                    return
-            except Exception as exc:
-                last_error = exc
-                logger.debug('Cloudflare Turnstile handling attempt failed, retrying: %s', exc)
 
-            if loop.time() >= deadline:
-                break
-            await asyncio.sleep(0.5)
+        async def click() -> None:
+            nonlocal last_error
+            while True:
+                try:
+                    shadow_root = await self._find_cloudflare_shadow_root()
+                    if shadow_root is not None:
+                        await self._click_cloudflare_checkbox(shadow_root)
+                        return
+                except (ElementException, WaitElementTimeout) as error:
+                    last_error = error
+                if timeout == 0:
+                    raise WaitTimeout('No actionable Turnstile checkbox') from last_error
+                await asyncio.sleep(0.5)
 
-        if last_error is not None:
-            logger.error(f'Error handling Cloudflare Turnstile: {last_error}')
+        if timeout == 0:
+            await click()
+            return
+        try:
+            await asyncio.wait_for(click(), timeout=timeout)
+        except asyncio.TimeoutError as error:
+            raise WaitTimeout('No actionable Turnstile checkbox') from (last_error or error)
 
 
 class DownloadHandle:
