@@ -93,10 +93,11 @@ async def test_cleanup_does_not_unlink_a_path_outside_the_temp_dir(
 
 
 async def test_browser_cancellation_does_not_wait_for_timeout(fake_tab, fake_conn, behavior):
-    with pytest.raises(DownloadCanceled):
+    with pytest.raises(DownloadTimeout) as canceled:
         async with fake_tab.expect_download(timeout=1):
             _emit(fake_conn, BEGIN, 'one', suggestedFilename='cancelled')
             _emit(fake_conn, PROGRESS, 'one', state='canceled')
+    assert isinstance(canceled.value, DownloadCanceled)
     _assert_clean(fake_conn, fake_tab, behavior)
     assert not _directory(behavior).exists()
 
@@ -122,5 +123,14 @@ async def test_cleanup_after_a_failed_behavior_reset(fake_tab, fake_conn, behavi
     with pytest.raises(ValueError, match='reset'):
         async with fake_tab.expect_download(timeout=0.01):
             pass
+    _assert_clean(fake_conn, fake_tab, behavior)
+    assert not _directory(behavior).exists()
+
+
+async def test_cancel_during_configuration_restores_download_behavior(fake_tab, fake_conn, behavior):
+    behavior.side_effect = [asyncio.CancelledError(), None]
+    with pytest.raises(asyncio.CancelledError):
+        async with fake_tab.expect_download():
+            pytest.fail('configuration should have been cancelled')
     _assert_clean(fake_conn, fake_tab, behavior)
     assert not _directory(behavior).exists()

@@ -1592,6 +1592,10 @@ class Tab(SyncBase[_TabImpl]):
 
         Yields:
             DownloadHandle: Handle to read the downloaded file (bytes/base64) and check its path.
+
+        Raises:
+            DownloadCanceled: The browser canceled the download.
+            DownloadTimeout: The download did not complete in time.
         """
         return mapping.from_impl(self._impl.expect_download(keep_file_at=mapping.to_impl(keep_file_at), timeout=mapping.to_impl(timeout)))
 

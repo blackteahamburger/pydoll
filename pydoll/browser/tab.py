@@ -1986,6 +1986,10 @@ class Tab(FindElementsMixin):
 
         Yields:
             DownloadHandle: Handle to read the downloaded file (bytes/base64) and check its path.
+
+        Raises:
+            DownloadCanceled: The browser canceled the download.
+            DownloadTimeout: The download did not complete in time.
         """
         download_timeout = 60.0 if timeout is None else float(timeout)
 
@@ -1996,14 +2000,15 @@ class Tab(FindElementsMixin):
                 download_dir = str(Path(keep_file_at))
                 Path(download_dir).mkdir(parents=True, exist_ok=True)
 
-            await self._browser.set_download_behavior(
-                behavior=DownloadBehavior.ALLOW,
-                download_path=download_dir,
-                browser_context_id=self._browser_context_id,
-            )
+            # Chrome may apply ALLOW even if the caller cancels before its reply.
             stack.push_async_callback(
                 self._browser.set_download_behavior,
                 behavior=DownloadBehavior.DEFAULT,
+                browser_context_id=self._browser_context_id,
+            )
+            await self._browser.set_download_behavior(
+                behavior=DownloadBehavior.ALLOW,
+                download_path=download_dir,
                 browser_context_id=self._browser_context_id,
             )
 
