@@ -1185,7 +1185,7 @@ class Tab(FindElementsMixin):
         matches = url_matcher(url) if url is not None else None
         loop = asyncio.get_running_loop()
         navigated: asyncio.Future[str] = loop.create_future()
-        loaded = asyncio.Event()
+        loaded: asyncio.Future[None] = loop.create_future()
         load_event = self._PAGE_LOAD_EVENT_MAP[self._browser.options.page_load_state]
 
         def on_frame_navigated(event: dict) -> None:
@@ -1198,8 +1198,8 @@ class Tab(FindElementsMixin):
                 navigated.set_result(frame.get('url', ''))
 
         def on_loaded(event: dict) -> None:
-            if navigated.done():
-                loaded.set()
+            if navigated.done() and not loaded.done():
+                loaded.set_result(None)
 
         async with self._listen_for_events(
             'page',
@@ -1208,11 +1208,9 @@ class Tab(FindElementsMixin):
         ):
             yield
             deadline = loop.time() + timeout
-            try:
-                await asyncio.wait_for(navigated, timeout)
-                await asyncio.wait_for(loaded.wait(), max(deadline - loop.time(), 0))
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a navigation')
+            message = f'Timed out after {timeout}s waiting for a navigation'
+            await _wait_for_event(navigated, timeout, message)
+            await _wait_for_event(loaded, max(deadline - loop.time(), 0), message)
 
     @asynccontextmanager
     async def expect_request(
@@ -1249,11 +1247,8 @@ class Tab(FindElementsMixin):
         ):
             handle = RequestHandle()
             yield handle
-            try:
-                params = await asyncio.wait_for(seen, timeout)
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a request to {url!r}')
-            handle._fill(params)
+            message = f'Timed out after {timeout}s waiting for a request to {url!r}'
+            handle._fill(await _wait_for_event(seen, timeout, message))
 
     @asynccontextmanager
     async def expect_response(
@@ -1311,11 +1306,9 @@ class Tab(FindElementsMixin):
         ):
             handle = ResponseHandle()
             yield handle
-            try:
-                params = await asyncio.wait_for(received, timeout)
-                completed = await asyncio.wait_for(finished, timeout)
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a response from {url!r}')
+            message = f'Timed out after {timeout}s waiting for a response from {url!r}'
+            params = await _wait_for_event(received, timeout, message)
+            completed = await _wait_for_event(finished, timeout, message)
             body: bytes | None = None
             if completed and int(params['response'].get('status', 0)) in _BODILESS_STATUSES:
                 body = b''
@@ -2352,6 +2345,21 @@ class DownloadHandle:
     async def read_base64(self) -> str:
         data = await self.read_bytes()
         return _b64.b64encode(data).decode('ascii')
+
+
+_EventResult = TypeVar('_EventResult')
+
+
+async def _wait_for_event(
+    future: asyncio.Future[_EventResult], timeout: float, message: str
+) -> _EventResult:
+    # wait_for can lose cancellation when an event arrives in the same loop
+    # turn on Python 3.10 and 3.11.
+    if not future.done() and timeout > 0:
+        await asyncio.wait({future}, timeout=timeout)
+    if not future.done():
+        raise WaitTimeout(message)
+    return future.result()
 
 
 _SUCCESS_STATUSES = range(200, 300)
