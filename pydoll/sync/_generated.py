@@ -110,7 +110,7 @@ from pydoll.protocol.page.events import DownloadProgressEvent, DownloadWillBegin
 from pydoll.protocol.page.methods import CaptureScreenshotResponse, GetNavigationHistoryResponse, GetResourceContentResponse, GetResourceTreeResponse, NavigateResponse, PrintToPDFResponse
 from pydoll.protocol.target.methods import AttachToTargetResponse
 T = TypeVar('T', bound='ExtractionModel')
-_Match = TypeVar('_Match')
+_EventResult = TypeVar('_EventResult')
 from typing import Sequence, overload
 from pydoll.connection.connection_handler import ConnectionHandler
 from pydoll.constants import By, Scripts

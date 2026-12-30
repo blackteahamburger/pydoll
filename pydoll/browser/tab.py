@@ -1244,7 +1244,7 @@ class Tab(FindElementsMixin):
         matches = url_matcher(url) if url is not None else None
         loop = asyncio.get_running_loop()
         navigated: asyncio.Future[str] = loop.create_future()
-        loaded = asyncio.Event()
+        loaded: asyncio.Future[None] = loop.create_future()
         load_event = self.page_load_event
 
         def on_frame_navigated(event: dict) -> None:
@@ -1256,8 +1256,8 @@ class Tab(FindElementsMixin):
                 navigated.set_result(url)
 
         def on_loaded(event: dict) -> None:
-            if navigated.done():
-                loaded.set()
+            if navigated.done() and not loaded.done():
+                loaded.set_result(None)
 
         async with self._listen_for_events(
             'page',
@@ -1266,11 +1266,9 @@ class Tab(FindElementsMixin):
         ):
             yield
             deadline = loop.time() + timeout
-            await _wait_for_match(navigated, timeout, 'a navigation')
-            try:
-                await asyncio.wait_for(loaded.wait(), max(deadline - loop.time(), 0))
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for a navigation')
+            message = f'Timed out after {timeout}s waiting for a navigation'
+            await _wait_for_event(navigated, timeout, message)
+            await _wait_for_event(loaded, max(deadline - loop.time(), 0), message)
 
     @asynccontextmanager
     async def expect_request(
@@ -1307,7 +1305,8 @@ class Tab(FindElementsMixin):
         ):
             handle = RequestHandle()
             yield handle
-            handle._fill(await _wait_for_match(seen, timeout, f'a request to {url!r}'))
+            message = f'Timed out after {timeout}s waiting for a request to {url!r}'
+            handle._fill(await _wait_for_event(seen, timeout, message))
 
     @asynccontextmanager
     async def expect_response(
@@ -1365,13 +1364,10 @@ class Tab(FindElementsMixin):
         ):
             handle = ResponseHandle()
             yield handle
-            description = f'a response from {url!r}'
+            message = f'Timed out after {timeout}s waiting for a response from {url!r}'
             deadline = loop.time() + timeout
-            params = await _wait_for_match(received, timeout, description)
-            try:
-                completed = await asyncio.wait_for(finished, max(deadline - loop.time(), 0))
-            except asyncio.TimeoutError:
-                raise WaitTimeout(f'Timed out after {timeout}s waiting for {description}')
+            params = await _wait_for_event(received, timeout, message)
+            completed = await _wait_for_event(finished, max(deadline - loop.time(), 0), message)
             body: bytes | None = None
             if completed and int(params['response'].get('status', 0)) in _BODILESS_STATUSES:
                 body = b''
@@ -2334,13 +2330,13 @@ class DownloadHandle:
         return self._state.get('filePath')
 
     async def wait_started(self, timeout: float | None = None) -> None:
-        await asyncio.wait_for(
-            asyncio.shield(self._will_begin_future), self._timeout if timeout is None else timeout
+        await _wait_for_event(
+            self._will_begin_future, self._timeout if timeout is None else timeout
         )
 
     async def wait_finished(self, timeout: float | None = None) -> None:
-        completed = await asyncio.wait_for(
-            asyncio.shield(self._done_future), self._timeout if timeout is None else timeout
+        completed = await _wait_for_event(
+            self._done_future, self._timeout if timeout is None else timeout
         )
         if not completed:
             raise DownloadCanceled()
@@ -2362,17 +2358,20 @@ _BODILESS_STATUSES = frozenset({204, 205, 304})
 _FALSY_UNSERIALIZABLE = frozenset({'NaN', '-0', '0n'})
 
 
-_Match = TypeVar('_Match')
+_EventResult = TypeVar('_EventResult')
 
 
-async def _wait_for_match(
-    future: asyncio.Future[_Match], timeout: float, description: str
-) -> _Match:
-    # A predicate can raise TimeoutError itself. Only translate expiry of our wait.
-    if not future.done():
+async def _wait_for_event(
+    future: asyncio.Future[_EventResult], timeout: float, message: str | None = None
+) -> _EventResult:
+    # wait_for can lose cancellation when an event arrives in the same loop
+    # turn on Python 3.10 and 3.11. A timeout must also leave other waiters alone.
+    if not future.done() and timeout > 0:
         await asyncio.wait({future}, timeout=timeout)
     if not future.done():
-        raise WaitTimeout(f'Timed out after {timeout}s waiting for {description}')
+        if message is None:
+            raise asyncio.TimeoutError
+        raise WaitTimeout(message)
     return future.result()
 
 
