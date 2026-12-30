@@ -5,12 +5,12 @@ import json
 import logging
 import math
 import os
+import pathlib
 import shutil
+import tempfile
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from functools import partial
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 
@@ -141,7 +141,7 @@ class Browser(ABC):  # noqa: PLR0904
         self._connection_handler = connection_handler or ConnectionHandler(
             self._connection_port, max_message_size=self.options.max_message_size
         )
-        self._preferences_backup: Path | None = None
+        self._preferences_backup: pathlib.Path | None = None
         self._tabs_opened: dict[str, Tab] = {}
         self._context_proxy_auth: dict[str, tuple[str, str]] = {}
         self._context_fingerprints: dict[str | None, 'FingerprintConfig'] = {}
@@ -1294,13 +1294,15 @@ class Browser(ABC):  # noqa: PLR0904
 
     def _set_browser_preferences_in_user_data_dir(self, user_data_dir: str):
         """Keep a private backup only if the profile already has preferences."""
-        default_dir = Path(user_data_dir) / 'Default'
+        default_dir = pathlib.Path(user_data_dir) / 'Default'
         default_dir.mkdir(parents=True, exist_ok=True)
         preferences_path = default_dir / 'Preferences'
         preferences = {}
         if preferences_path.exists():
-            with NamedTemporaryFile(dir=default_dir, prefix='Preferences.', delete=False) as tmp:
-                backup = Path(tmp.name)
+            with tempfile.NamedTemporaryFile(
+                dir=default_dir, prefix='Preferences.', delete=False
+            ) as tmp:
+                backup = pathlib.Path(tmp.name)
             try:
                 shutil.copy2(preferences_path, backup)
             except BaseException:

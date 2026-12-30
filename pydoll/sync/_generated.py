@@ -40,12 +40,12 @@ import asyncio
 import json
 import math
 import os
+import pathlib
 import shutil
+import tempfile
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from functools import partial
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 from pydoll.browser.managers import BrowserProcessManager, ProxyManager, TempDirectoryManager
@@ -80,6 +80,7 @@ import contextlib
 import io
 import zipfile
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncGenerator, Literal, TypeVar, cast
 import aiofiles
 from pydoll.browser.fingerprint_applier import FingerprintApplier

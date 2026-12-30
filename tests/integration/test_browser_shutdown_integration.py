@@ -123,11 +123,22 @@ async def test_a_start_cut_short_by_a_timeout_leaves_no_browser_behind(
     ci_chrome_options, monkeypatch
 ):
     async with Chrome(options=ci_chrome_options) as browser:
-        # Stall the readiness check after launching a real process. Even a
-        # browser that starts in under 300 ms must exercise cancellation.
-        monkeypatch.setattr(browser, '_verify_browser_running', asyncio.Event().wait)
-        with pytest.raises(asyncio.TimeoutError):
-            await asyncio.wait_for(browser.start(), 0.1)
+        launched = asyncio.Event()
+
+        async def wait_for_cancellation():
+            launched.set()
+            await asyncio.Event().wait()
+
+        # Start the timeout only once a real child process exists.
+        monkeypatch.setattr(browser, '_verify_browser_running', wait_for_cancellation)
+        start = asyncio.create_task(browser.start())
+        try:
+            await asyncio.wait_for(launched.wait(), timeout=10)
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(start, timeout=0)
+        finally:
+            start.cancel()
+            await asyncio.gather(start, return_exceptions=True)
 
         process = browser._browser_process_manager._process
         assert process is not None and process.poll() is not None
