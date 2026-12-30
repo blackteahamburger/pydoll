@@ -68,3 +68,37 @@ async def test_overlapping_waits_keep_the_shared_domain_until_the_last_exit(fake
     assert handle.url == 'https://example.test/'
     assert not fake_tab.network_events_enabled
     assert not fake_conn._callbacks
+
+
+@pytest.mark.parametrize('operation', ['request', 'response', 'navigation'])
+async def test_cancellation_with_the_last_event_releases_the_listener(
+    fake_tab, fake_conn, operation
+):
+    ready = asyncio.Event()
+
+    def emit(name, **params):
+        for callback in fake_conn.callbacks_for(name):
+            callback({'method': name, 'params': params})
+
+    async def listen():
+        async with getattr(fake_tab, 'expect_' + operation)('**', timeout=1):
+            if operation == 'response':
+                emit('Network.responseReceived', requestId='one', response={'url': '/', 'status': 204})
+            if operation == 'navigation':
+                emit('Page.frameNavigated', frame={'url': '/'})
+            ready.set()
+
+    task = asyncio.create_task(listen())
+    await asyncio.wait_for(ready.wait(), 1)
+    if operation == 'request':
+        emit('Network.requestWillBeSent', request={'url': '/'})
+    elif operation == 'response':
+        emit('Network.loadingFinished', requestId='one')
+    else:
+        emit('Page.loadEventFired', timestamp=1)
+    assert task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not fake_conn._callbacks
+    assert not fake_tab.page_events_enabled
+    assert not fake_tab.network_events_enabled
