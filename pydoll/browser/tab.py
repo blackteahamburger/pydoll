@@ -2276,13 +2276,13 @@ class DownloadHandle:
         return self._state.get('filePath')
 
     async def wait_started(self, timeout: float | None = None) -> None:
-        await asyncio.wait_for(
-            asyncio.shield(self._will_begin_future), self._timeout if timeout is None else timeout
+        await _wait_for_event(
+            self._will_begin_future, self._timeout if timeout is None else timeout
         )
 
     async def wait_finished(self, timeout: float | None = None) -> None:
-        completed = await asyncio.wait_for(
-            asyncio.shield(self._done_future), self._timeout if timeout is None else timeout
+        completed = await _wait_for_event(
+            self._done_future, self._timeout if timeout is None else timeout
         )
         if not completed:
             raise DownloadCanceled()
@@ -2303,13 +2303,15 @@ _EventResult = TypeVar('_EventResult')
 
 
 async def _wait_for_event(
-    future: asyncio.Future[_EventResult], timeout: float, message: str
+    future: asyncio.Future[_EventResult], timeout: float, message: str | None = None
 ) -> _EventResult:
     # wait_for can lose cancellation when an event arrives in the same loop
-    # turn on Python 3.10 and 3.11.
+    # turn on Python 3.10 and 3.11. A timeout must also leave other waiters alone.
     if not future.done() and timeout > 0:
         await asyncio.wait({future}, timeout=timeout)
     if not future.done():
+        if message is None:
+            raise asyncio.TimeoutError
         raise WaitTimeout(message)
     return future.result()
 

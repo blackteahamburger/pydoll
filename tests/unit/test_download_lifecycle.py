@@ -134,3 +134,26 @@ async def test_cancel_during_configuration_restores_download_behavior(fake_tab, 
             pytest.fail('configuration should have been cancelled')
     _assert_clean(fake_conn, fake_tab, behavior)
     assert not _directory(behavior).exists()
+
+
+@pytest.mark.parametrize('started', [True, False])
+async def test_cancellation_with_a_download_event_does_not_cancel_the_handle(
+    fake_tab, fake_conn, behavior, started
+):
+    async with fake_tab.expect_download(timeout=1) as handle:
+        if not started:
+            _emit(fake_conn, BEGIN, 'one', suggestedFilename='one')
+        waiter = handle.wait_started if started else handle.wait_finished
+        task = asyncio.create_task(waiter())
+        await asyncio.sleep(0)
+        if started:
+            _emit(fake_conn, BEGIN, 'one', suggestedFilename='one')
+        else:
+            _emit(fake_conn, PROGRESS, 'one', state='completed')
+        assert task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await waiter(timeout=0)
+        if started:
+            _emit(fake_conn, PROGRESS, 'one', state='completed')
+    _assert_clean(fake_conn, fake_tab, behavior)
