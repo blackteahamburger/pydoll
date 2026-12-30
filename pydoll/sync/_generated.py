@@ -165,16 +165,16 @@ from pydoll.protocol.input.types import MouseEventType
 from pydoll.interactions.scroll import ScrollTimingConfig
 import json as jsonlib
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from uuid import uuid4
 from pydoll.browser.requests.har_recorder import HarCapture, HarRecorder
 from pydoll.commands.runtime_commands import RuntimeCommands
 from pydoll.constants import Scripts
 from pydoll.exceptions import HTTPError
-from pydoll.protocol.network.events import NetworkEvent, RequestWillBeSentEvent, RequestWillBeSentExtraInfoEvent, ResponseReceivedEvent, ResponseReceivedExtraInfoEvent, ResponseReceivedExtraInfoEventParams
-from pydoll.protocol.network.types import CookieParam, ResourceType
-from pydoll.protocol.network.events import RequestWillBeSentEventParams, RequestWillBeSentExtraInfoEventParams, ResponseReceivedEventParams
-from typing import TYPE_CHECKING, Any
+from pydoll.protocol.network.events import NetworkEvent, RequestWillBeSentEvent, RequestWillBeSentExtraInfoEvent, ResponseReceivedEvent, ResponseReceivedExtraInfoEvent
+from pydoll.protocol.network.types import CookieParam, Headers, ResourceType
+from pydoll.browser.requests.request import _RequestCapture
 from pydoll.protocol.network.types import CookieParam
 
 
@@ -2809,6 +2809,9 @@ class Request(SyncBase):
             - Browser cookies are automatically included
             - CORS policies are enforced by the browser
             - Authentication headers are preserved from browser session
+            - Headers and cookies describe the final exchange after redirects.
+              If the browser omits the initiator stack, only response headers
+              visible to fetch are available.
         """
         return mapping.from_impl(self._run(self._impl.request(method=mapping.to_impl(method), url=mapping.to_impl(url), params=mapping.to_impl(params), data=mapping.to_impl(data), json=mapping.to_impl(json), headers=mapping.to_impl(headers), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 

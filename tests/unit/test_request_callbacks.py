@@ -36,3 +36,43 @@ async def test_registration_failure_releases_owned_callbacks(
             await fake_tab.request.get('https://example.test/')
     assert set(fake_conn._callbacks) == {unrelated}
     assert fake_tab.network_events_enabled is already_enabled
+
+
+async def test_fetch_without_a_value_raises_http_error_and_releases_callbacks(fake_conn, fake_tab):
+    fake_conn.set_response('Runtime.evaluate', {'result': {'type': 'undefined'}})
+    with pytest.raises(HTTPError, match='response object'):
+        await fake_tab.request.get('https://example.test/')
+    assert not fake_conn._callbacks
+    assert not fake_tab.network_events_enabled
+
+
+async def test_cancelled_fetch_does_not_unsubscribe_another_fetch(fake_tab, fake_conn):
+    entered = asyncio.Queue()
+    send = fake_conn.execute_command
+
+    async def hold(command, timeout=60):
+        if command['method'] == 'Runtime.evaluate':
+            entered.put_nowait(None)
+            await asyncio.Event().wait()
+        return await send(command, timeout=timeout)
+
+    fake_conn.execute_command = hold
+    tasks = []
+    try:
+        for _ in range(2):
+            tasks.append(asyncio.create_task(fake_tab.request.get('https://example.test/')))
+            await asyncio.wait_for(entered.get(), 2)
+        first, second = tasks
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert not second.done()
+        assert fake_tab.network_events_enabled
+        assert len(fake_conn.callbacks_for(NetworkEvent.REQUEST_WILL_BE_SENT)) == 1
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert not fake_conn._callbacks
+    assert not fake_tab.network_events_enabled
