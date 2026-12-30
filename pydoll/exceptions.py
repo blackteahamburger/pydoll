@@ -276,6 +276,12 @@ class DownloadTimeout(TimeoutException):
     message = 'Timed out waiting for download to complete'
 
 
+class DownloadCanceled(DownloadTimeout):
+    """Report browser cancellation immediately while preserving DownloadTimeout handlers."""
+
+    message = 'The download was canceled'
+
+
 class NavigationError(PydollException):
     """Raised when page navigation fails (e.g., DNS resolution failure)."""
 

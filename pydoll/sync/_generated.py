@@ -79,14 +79,13 @@ import io
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, Literal, TypeVar, cast
 import aiofiles
 from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.commands import DomCommands, FetchCommands, NetworkCommands, PageCommands, RuntimeCommands, StorageCommands, TargetCommands
 from pydoll.constants import PageLoadState
 from pydoll.elements.mixins import FindElementsMixin
-from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, DownloadCanceled, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
 from pydoll.extractor.engine import ExtractionEngine
 from pydoll.interactions.iframe import IFrameContext
 from pydoll.protocol.browser.types import DownloadBehavior, DownloadProgressState
@@ -102,14 +101,13 @@ from pydoll.utils import PollInterval, UrlPattern, decode_base64_to_bytes, has_r
 from pydoll.utils.bundle import build_asset_filename, collect_frame_resources, filter_fetchable_resources, inline_all_assets, rewrite_html_urls
 from pydoll.extractor.model import ExtractionModel
 from pydoll.protocol.base import EmptyResponse
-from pydoll.protocol.browser.events import DownloadProgressEvent, DownloadWillBeginEvent
 from pydoll.protocol.dom.methods import DescribeNodeResponse, GetDocumentResponse, ResolveNodeResponse
 from pydoll.protocol.fetch.types import AuthChallengeResponseType, HeaderEntry, RequestStage
 from pydoll.protocol.network.events import RequestWillBeSentEvent
 from pydoll.protocol.network.methods import GetCookiesResponse as NetworkGetCookiesResponse
 from pydoll.protocol.network.methods import GetResponseBodyResponse
 from pydoll.protocol.network.types import Cookie, CookieParam, ErrorReason, RequestMethod
-from pydoll.protocol.page.events import FileChooserOpenedEvent
+from pydoll.protocol.page.events import DownloadProgressEvent, DownloadWillBeginEvent, FileChooserOpenedEvent
 from pydoll.protocol.page.methods import CaptureScreenshotResponse, GetNavigationHistoryResponse, GetResourceContentResponse, GetResourceTreeResponse, NavigateResponse, PrintToPDFResponse
 from pydoll.protocol.runtime.methods import EvaluateResponse
 from pydoll.protocol.target.methods import AttachToTargetResponse, GetTargetsResponse
@@ -1584,6 +1582,10 @@ class Tab(SyncBase):
 
         Yields:
             DownloadHandle: Handle to read the downloaded file (bytes/base64) and check its path.
+
+        Raises:
+            DownloadCanceled: The browser canceled the download.
+            DownloadTimeout: The download did not complete in time.
         """
         return mapping.from_impl(self._impl.expect_download(keep_file_at=mapping.to_impl(keep_file_at), timeout=mapping.to_impl(timeout)))
 
