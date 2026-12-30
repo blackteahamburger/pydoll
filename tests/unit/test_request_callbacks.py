@@ -76,3 +76,50 @@ async def test_cancelled_fetch_does_not_unsubscribe_another_fetch(fake_tab, fake
 
     assert not fake_conn._callbacks
     assert not fake_tab.network_events_enabled
+
+
+@pytest.mark.parametrize('response_first', [False, True])
+async def test_promised_extra_headers_can_arrive_after_fetch(fake_tab, fake_conn, response_first):
+    send = fake_conn.execute_command
+    dispatched = asyncio.Event()
+
+    def emit(event, **params):
+        for callback in fake_conn.callbacks_for(event):
+            callback({'method': event, 'params': {'requestId': 'ours', **params}})
+
+    async def evaluate(command, timeout=60):
+        if command['method'] != 'Runtime.evaluate':
+            return await send(command, timeout=timeout)
+        source = command['params']['expression'].split('//# sourceURL=')[-1]
+        emit(
+            NetworkEvent.REQUEST_WILL_BE_SENT,
+            initiator={'stack': {'callFrames': [{'url': source}]}},
+            request={'headers': {}},
+        )
+        emit(NetworkEvent.RESPONSE_RECEIVED, response={'headers': {}}, hasExtraInfo=True)
+        dispatched.set()
+        value = {'url': 'https://example.test/', 'text': '', 'status': 200, 'json': None}
+        return {'result': {'result': {'value': value}}}
+
+    fake_conn.execute_command = evaluate
+    task = asyncio.create_task(fake_tab.request.get('https://example.test/'))
+    try:
+        await asyncio.wait_for(dispatched.wait(), 1)
+        events = [
+            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, {'X-Sent': '1'}),
+            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, {'Set-Cookie': 'late=ok; HttpOnly'}),
+        ]
+        if response_first:
+            events.reverse()
+        for name, headers in events:
+            assert not task.done()
+            emit(name, headers=headers)
+            await asyncio.sleep(0)
+        result = await asyncio.wait_for(task, 1)
+        assert result.cookies == [{'name': 'late', 'value': 'ok'}]
+        assert result.request_headers == [{'name': 'X-Sent', 'value': '1'}]
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert not fake_conn._callbacks
+    assert not fake_tab.network_events_enabled

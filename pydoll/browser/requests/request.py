@@ -5,10 +5,11 @@ It allows making HTTP requests using the browser's fetch API.
 
 from __future__ import annotations
 
+import asyncio
 import json as jsonlib
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from uuid import uuid4
@@ -29,6 +30,9 @@ from pydoll.protocol.network.events import (
 from pydoll.protocol.network.types import CookieParam, Headers, ResourceType
 
 logger = logging.getLogger(__name__)
+
+# A disconnected renderer or incomplete CDP implementation may omit promised events.
+_EXTRA_INFO_TIMEOUT = 1.0
 
 if TYPE_CHECKING:
     from pydoll.browser.tab import Tab
@@ -114,6 +118,8 @@ class Request:
             - Headers and cookies describe the final exchange after redirects.
               If the browser omits the initiator stack, only response headers
               visible to fetch are available.
+            - When CDP promises additional headers, the request waits up to one
+              second for any that have not arrived by the time fetch returns.
         """
         final_url = self._build_url_with_params(url, params)
         options = self._build_request_options(method, headers, json, data, **kwargs)
@@ -132,6 +138,7 @@ class Request:
                 (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, capture.response_extra),
             ):
                 result = await self._execute_fetch_request(final_url, options, capture.source_url)
+                await capture.wait_for_extra_info()
         except Exception as exc:
             logger.error(f'Request failed: {exc}')
             raise HTTPError(f'Request failed: {str(exc)}') from exc
@@ -423,7 +430,8 @@ class _RequestCapture:
         self._sent_extra: list[tuple[str, Headers]] = []
         self._received_extra: list[tuple[str, Headers]] = []
         self._redirects_with_extra = 0
-        self._has_extra = True
+        self._has_extra: bool | None = None
+        self._extra_ready = asyncio.Event()
 
     def request_sent(self, event: RequestWillBeSentEvent) -> None:
         params = event.get('params')
@@ -449,26 +457,43 @@ class _RequestCapture:
         params = event.get('params')
         if params and params['requestId'] == self._request_id:
             self._response = params['response']['headers']
-            self._has_extra = params.get('hasExtraInfo', True)
+            self._has_extra = params.get('hasExtraInfo')
+            self._check_extra_info()
 
     def request_extra(self, event: RequestWillBeSentExtraInfoEvent) -> None:
         params = event.get('params')
         if params and (self._request_id is None or self._request_id == params['requestId']):
             self._sent_extra.append((params['requestId'], params['headers']))
+            self._check_extra_info()
 
     def response_extra(self, event: ResponseReceivedExtraInfoEvent) -> None:
         params = event.get('params')
         if params and (self._request_id is None or self._request_id == params['requestId']):
             self._received_extra.append((params['requestId'], params['headers']))
+            self._check_extra_info()
 
-    def _final_extra(self, events: list[tuple[str, Headers]]) -> Headers:
+    def _final_extra(self, events: list[tuple[str, Headers]]) -> Headers | None:
         # ExtraInfo can precede the matching requestWillBeSent event.
-        if self._request_id is None or not self._has_extra:
-            return {}
+        if self._request_id is None or self._has_extra is False:
+            return None
         matches = [headers for key, headers in events if key == self._request_id]
         if len(matches) <= self._redirects_with_extra:
-            return {}
+            return None
         return matches[self._redirects_with_extra]
+
+    def _check_extra_info(self) -> None:
+        if (
+            self._has_extra
+            and self._final_extra(self._sent_extra) is not None
+            and self._final_extra(self._received_extra) is not None
+        ):
+            self._extra_ready.set()
+
+    async def wait_for_extra_info(self) -> None:
+        """The fetch promise can resolve before both advertised ExtraInfo events arrive."""
+        if self._has_extra and not self._extra_ready.is_set():
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._extra_ready.wait(), _EXTRA_INFO_TIMEOUT)
 
     @staticmethod
     def _headers(primary: Headers, extra: Headers) -> list[HeaderEntry]:
@@ -481,17 +506,17 @@ class _RequestCapture:
         return list(merged.values())
 
     def request_headers(self) -> list[HeaderEntry]:
-        return self._headers(self._request, self._final_extra(self._sent_extra))
+        return self._headers(self._request, self._final_extra(self._sent_extra) or {})
 
     def response_headers(self, fallback: Headers) -> list[HeaderEntry]:
         return self._headers(
             fallback if self._response is None else self._response,
-            self._final_extra(self._received_extra),
+            self._final_extra(self._received_extra) or {},
         )
 
     def cookies(self) -> list[CookieParam]:
         cookies: list[CookieParam] = []
-        for field, value in self._final_extra(self._received_extra).items():
+        for field, value in (self._final_extra(self._received_extra) or {}).items():
             if field.lower() != 'set-cookie':
                 continue
             for line in value.splitlines():

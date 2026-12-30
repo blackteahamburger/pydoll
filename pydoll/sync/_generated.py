@@ -165,6 +165,7 @@ from pydoll.protocol.input.types import MouseEventType
 from pydoll.interactions.scroll import ScrollTimingConfig
 import json as jsonlib
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from uuid import uuid4
@@ -2812,6 +2813,8 @@ class Request(SyncBase):
             - Headers and cookies describe the final exchange after redirects.
               If the browser omits the initiator stack, only response headers
               visible to fetch are available.
+            - When CDP promises additional headers, the request waits up to one
+              second for any that have not arrived by the time fetch returns.
         """
         return mapping.from_impl(self._run(self._impl.request(method=mapping.to_impl(method), url=mapping.to_impl(url), params=mapping.to_impl(params), data=mapping.to_impl(data), json=mapping.to_impl(json), headers=mapping.to_impl(headers), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 

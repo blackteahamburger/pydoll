@@ -1,5 +1,9 @@
 """Check attribution of request, response and extra headers independently of CDP timing."""
 
+import asyncio
+
+import pytest
+
 from pydoll.browser.requests.request import _RequestCapture
 
 
@@ -109,3 +113,31 @@ def test_cached_response_without_extra_info_does_not_reuse_old_headers():
     })
     assert capture.response_headers({'X-Fallback': 'ignored'}) == []
     assert capture.cookies() == []
+
+
+def _incomplete_capture():
+    capture = _RequestCapture()
+    _start(capture)
+    capture.response_received({
+        'params': {'requestId': 'main', 'hasExtraInfo': True, 'response': {'headers': {}}}
+    })
+    capture.response_extra(_extra('arrived=1'))
+    return capture
+
+
+@pytest.mark.asyncio
+async def test_missing_promised_event_does_not_hang(monkeypatch):
+    capture = _incomplete_capture()
+    monkeypatch.setattr('pydoll.browser.requests.request._EXTRA_INFO_TIMEOUT', 0.01)
+    await asyncio.wait_for(capture.wait_for_extra_info(), 0.5)
+    assert capture.cookies() == [{'name': 'arrived', 'value': '1'}]
+
+
+@pytest.mark.asyncio
+async def test_extra_info_wait_respects_cancellation():
+    capture = _incomplete_capture()
+    task = asyncio.create_task(capture.wait_for_extra_info())
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
