@@ -26,6 +26,7 @@ import aiofiles
 
 from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.browser.requests import Request
+from pydoll.browser.requests import Response as HTTPResponse
 from pydoll.commands import (
     DomCommands,
     FetchCommands,
@@ -911,30 +912,75 @@ class Tab(FindElementsMixin):
             fingerprint, cross_origin_iframes=cross_origin_iframes
         )
 
-    async def go_to(self, url: str, timeout: int = 300):
+    async def go_to(self, url: str, timeout: int = 300, *, raise_for_status: bool = False) -> None:
         """
         Navigate to URL and wait for loading to complete.
 
         Args:
             url: Target URL to navigate to.
             timeout: Maximum seconds to wait for page load (default 300).
+            raise_for_status: Check the main document's HTTP status after redirects.
+                Defaults to False. Same-document navigations have no new response.
 
         On a tab whose renderer crashed, the navigation starts a new renderer
         first, so the tab recovers.
 
         Raises:
+            HTTPError: If the final HTTP response is 4xx or 5xx and the check is enabled.
             NavigationError: If the navigation fails (e.g., DNS error).
             PageLoadTimeout: If page doesn't finish loading within timeout.
         """
         logger.info('Navigating to URL: %s (timeout=%ss)', url, timeout)
         if self._connection_handler.target_crashed:
             await self._recover_crashed_renderer(timeout)
-        async with self._wait_page_load(timeout=timeout):
+        capture = self._document_responses() if raise_for_status else contextlib.nullcontext()
+        async with capture as documents, self._wait_page_load(timeout=timeout) as loaded:
             response: NavigateResponse = await self._execute_command(PageCommands.navigate(url))
-            error_text = response['result'].get('errorText')
-            if error_text:
+            result = response['result']
+            if error_text := result.get('errorText'):
                 raise NavigationError(url, error_text)
+            loader_id = result.get('loaderId')
+            if raise_for_status and not loader_id and not result.get('isDownload'):
+                # A same-document navigation has no new response or load event.
+                loaded.set()
+
+        if documents and loader_id:
+            document = documents.get((result['frameId'], loader_id))
+            if document is not None:
+                status, final_url = document
+                HTTPResponse(status, url=final_url).raise_for_status()
         logger.info('Navigation complete: %s', url)
+
+    @asynccontextmanager
+    async def _document_responses(
+        self,
+    ) -> AsyncGenerator[dict[tuple[str, str], tuple[int, str]], None]:
+        # A response can precede the Page.navigate reply that identifies its loader.
+        documents: dict[tuple[str, str], tuple[int, str]] = {}
+
+        def record(event: dict) -> None:
+            params = event['params']
+            if params['type'] != ResourceType.DOCUMENT or 'frameId' not in params:
+                return
+            response = params['response']
+            status, url = response['status'], response['url']
+            if status in range(200, 600) and url.startswith(('http://', 'https://')):
+                documents[params['frameId'], params['loaderId']] = status, url
+
+        owns_network = not self.network_events_enabled
+        callback_id = None
+        try:
+            if owns_network:
+                await self.enable_network_events()
+            callback_id = await self.on(NetworkEvent.RESPONSE_RECEIVED, record)
+            yield documents
+        finally:
+            if callback_id is not None:
+                with contextlib.suppress(Exception):
+                    await self.remove_callback(callback_id)
+            if owns_network:
+                with contextlib.suppress(Exception):
+                    await self.disable_network_events()
 
     async def wait_for_url(self, url: UrlPattern, timeout: float = 30) -> str:
         """
@@ -2212,7 +2258,7 @@ class Tab(FindElementsMixin):
         logger.debug('Waiting for page load via %s (timeout=%ss)', event_name, timeout)
 
         try:
-            yield
+            yield page_loaded
             await self._wait_loaded_or_lost(page_loaded, renderer_crashed, timeout)
             logger.debug('Page load event received: %s', event_name)
         except asyncio.TimeoutError:

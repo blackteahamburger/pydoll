@@ -49,6 +49,12 @@ Uma aba é o objeto que você controla: navegação, busca de elementos e tudo e
 
 Passe uma URL para `new_tab(url)` e a aba navega até lá antes de retornar. Chame `new_tab()` sem argumento para uma aba em branco que você navega depois.
 
+## Verificar o status HTTP após a navegação
+
+Por padrão, `go_to()` permite inspecionar uma página de erro HTTP. Use `tab.go_to(url, raise_for_status=True)` em scripts síncronos ou `await tab.go_to(url, raise_for_status=True)` em scripts assíncronos para que respostas 4xx ou 5xx gerem a exceção `pydoll.exceptions.HTTPError`.
+
+A verificação usa a resposta final do documento principal após redirecionamentos HTTP. Ela ignora subquadros e sub-recursos e dispensa requisições extras. Uma mudança de fragmento no mesmo documento não gera uma nova resposta. Falhas de rede e tempos de carregamento excedidos continuam gerando `NavigationError` e `PageLoadTimeout`, respectivamente.
+
 ## Fazer scraping de várias páginas de uma vez
 
 Dê a cada página sua própria aba e carregue todas ao mesmo tempo, para que os tempos de carregamento se sobreponham em vez de se somarem: um pool de threads na API síncrona, em que cada thread bloqueia na sua própria aba, ou `asyncio.gather` na API assíncrona. Reutilize a aba de `start()` como o primeiro worker em vez de deixá-la ociosa.

@@ -49,6 +49,12 @@
 
 给 `new_tab(url)` 传一个 URL，标签页会在返回之前导航到那里。不带参数调用 `new_tab()` 则得到一个空白标签页，稍后再导航。
 
+## 检查导航的 HTTP 状态
+
+默认情况下，`go_to()` 允许你查看 HTTP 错误页面。在同步脚本中使用 `tab.go_to(url, raise_for_status=True)`，在异步脚本中使用 `await tab.go_to(url, raise_for_status=True)`，即可在收到 4xx 或 5xx 响应时抛出 `pydoll.exceptions.HTTPError`。
+
+此检查只使用 HTTP 重定向后主文档的最终响应，忽略子框架和子资源，不会发起额外请求。同一文档内的片段跳转没有新响应可供检查。网络故障和加载超时仍分别抛出 `NavigationError` 和 `PageLoadTimeout`。
+
 ## 一次抓取多个页面
 
 给每个页面一个自己的标签页，并让它们同时加载，这样加载时间会重叠，而不是叠加：同步 API 里用线程池，每个线程阻塞在自己的标签页上；异步 API 里用 `asyncio.gather`。把 `start()` 得到的标签页复用为第一个工作单元，而不是让它闲置。

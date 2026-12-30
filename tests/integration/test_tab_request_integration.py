@@ -1,4 +1,4 @@
-"""Real-Chrome integration tests for Tab.request (HTTP via the browser).
+"""Real-Chrome integration tests for HTTP navigation and Tab.request.
 
 tab.request executes fetch in the page's JavaScript context, so these tests
 navigate to a local HTTP server (same origin) and issue real requests against
@@ -19,6 +19,7 @@ import pytest_asyncio
 
 from pydoll.browser.requests.response import Response
 from pydoll.exceptions import HTTPError
+from pydoll.sync import Chrome as SyncChrome
 
 PNG_1PX = bytes(
     [
@@ -89,13 +90,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif path == '/redirect':
-            self.send_response(302)
-            self.send_header('Location', '/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-        elif path == '/missing':
-            self._respond(404, 'text/plain', 'nope')
+        elif path in {'/redirect', '/redirect-missing'}:
+            location = '/json' if path == '/redirect' else '/missing'
+            self._respond(302, 'text/plain', '', {'Location': location})
+        elif path == '/child-error':
+            self._respond(200, 'text/html', '<iframe src="/boom"></iframe>')
         elif path == '/boom':
             self._respond(500, 'text/plain', 'server error')
         else:
@@ -166,20 +165,45 @@ class _RequestHandler(BaseHTTPRequestHandler):
         pass
 
 
-@pytest_asyncio.fixture
-async def request_tab(tab):
-    port = _find_free_port()
-    server = ThreadingHTTPServer(('127.0.0.1', port), _RequestHandler)
+@pytest.fixture
+def http_origin():
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _RequestHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    base = f'http://127.0.0.1:{port}'
     try:
-        await tab.go_to(f'{base}/')
-        yield tab, base
+        yield f'http://127.0.0.1:{server.server_port}'
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest_asyncio.fixture
+async def request_tab(tab, http_origin):
+    await tab.go_to(f'{http_origin}/')
+    return tab, http_origin
+
+
+@pytest.mark.asyncio
+async def test_go_to_checks_only_the_final_document_when_requested(tab, http_origin):
+    missing = f'{http_origin}/missing'
+    await tab.go_to(missing)
+    with pytest.raises(HTTPError, match='404 Client Error') as caught:
+        await tab.go_to(f'{http_origin}/redirect-missing', raise_for_status=True)
+    assert missing in str(caught.value)
+    assert await tab.current_url() == missing
+    await tab.go_to(f'{missing}#fragment', timeout=3, raise_for_status=True)
+    await tab.go_to(f'{http_origin}/child-error', raise_for_status=True)
+    assert not tab.network_events_enabled
+
+
+def test_sync_go_to_checks_status_and_keeps_the_tab_usable(ci_chrome_options, http_origin):
+    with SyncChrome(options=ci_chrome_options) as browser:
+        tab = browser.start()
+        with pytest.raises(HTTPError, match='500 Server Error'):
+            tab.go_to(f'{http_origin}/boom', raise_for_status=True)
+        tab.go_to(f'{http_origin}/redirect', raise_for_status=True)
+        assert tab.current_url() == f'{http_origin}/json'
 
 
 @pytest.mark.asyncio
