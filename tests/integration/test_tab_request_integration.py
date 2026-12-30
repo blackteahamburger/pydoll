@@ -220,7 +220,7 @@ async def test_not_found_sets_status_and_raise_for_status(request_tab):
     response = await tab.request.get(f'{base}/missing')
     assert response.status_code == 404
     assert response.ok is False
-    with pytest.raises(HTTPError):
+    with pytest.raises(HTTPError, match='404 Client Error'):
         response.raise_for_status()
 
 
@@ -374,7 +374,7 @@ async def test_server_error_raise_for_status(request_tab):
     response = await tab.request.get(f'{base}/boom')
     assert response.status_code == 500
     assert response.ok is False
-    with pytest.raises(HTTPError):
+    with pytest.raises(HTTPError, match='500 Server Error'):
         response.raise_for_status()
 
 

@@ -225,4 +225,5 @@ class Response:
             logger.error(
                 f'HTTP error status encountered: status={self.status_code}, url={self._url}'
             )
-            raise HTTPError(f'{self.status_code} Client Error: for url {self._url}')
+            category = 'Server' if self.status_code in range(500, 600) else 'Client'
+            raise HTTPError(f'{self.status_code} {category} Error: for url {self._url}')
