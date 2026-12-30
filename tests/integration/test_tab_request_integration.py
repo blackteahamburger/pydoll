@@ -331,6 +331,9 @@ async def test_redirect_is_followed_to_final_url(request_tab):
     assert response.status_code == 200
     assert response.json() == {'message': 'hello'}
     assert response.url.endswith('/json')
+    headers = {h['name'].lower(): h['value'] for h in response.headers}
+    assert headers['x-custom'] == 'pydoll'
+    assert 'location' not in headers
 
 
 @pytest.mark.asyncio
@@ -428,4 +431,57 @@ async def test_request_metadata_is_scoped_to_one_fetch(request_tab, concurrent):
     else:
         results = [await fetch('first'), await fetch('second')]
     assert results == [{'first'}, {'second'}]
+    assert not tab.network_events_enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('other', ['page', 'helper'])
+async def test_overlapping_fetches_to_the_same_url_do_not_mix_headers(
+    request_tab, monkeypatch, other
+):
+    tab, base = request_tab
+    started = threading.Event()
+    release = threading.Event()
+    original = _RequestHandler.do_GET
+
+    def serve(handler):
+        if handler.path != '/overlap':
+            return original(handler)
+        value = handler.headers['X-Run']
+        if value == 'first':
+            started.set()
+            release.wait(15)
+        handler._respond(200, 'text/plain', value, {'X-Reply': value})
+
+    def values(headers, name):
+        return {h['value'] for h in headers if h['name'].lower() == name}
+
+    async def fetch(value):
+        return await tab.request.get(
+            f'{base}/overlap', headers=[{'name': 'X-Run', 'value': value}], cache='no-store'
+        )
+
+    monkeypatch.setattr(_RequestHandler, 'do_GET', serve)
+    first = asyncio.create_task(fetch('first'))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        if other == 'helper':
+            # The second response must finish while the first is still blocked.
+            second = await asyncio.wait_for(fetch('second'), 5)
+            assert values(second.request_headers, 'x-run') == {'second'}
+            assert values(second.headers, 'x-reply') == {'second'}
+        else:
+            background = await tab.execute_script(
+                "fetch('/overlap', {headers: {'X-Run': 'second'}, cache: 'no-store'})"
+                ".then(r => r.text())",
+                await_promise=True,
+                return_by_value=True,
+            )
+            assert background['result']['result']['value'] == 'second'
+    finally:
+        release.set()
+        result = await first
+
+    assert values(result.request_headers, 'x-run') == {'first'}
+    assert values(result.headers, 'x-reply') == {'first'}
     assert not tab.network_events_enabled
