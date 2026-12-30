@@ -77,10 +77,9 @@ Some sites render Turnstile after the initial load. `time_to_wait_captcha` (defa
         await tab.go_to('https://a-site-behind-turnstile.com')
     ```
 
-`time_to_wait_captcha` is the only timing parameter. If the widget never appears within that window, the interaction is skipped.
+The context manager skips the interaction if the widget never appears within `time_to_wait_captcha`. The current-page method raises `WaitTimeout` instead.
 
-!!! note "Migrating from older versions"
-    `custom_selector` and `time_before_click` still exist on these methods but are deprecated and ignored. Detection is automatic now, so remove them from old code.
+Remove the old `custom_selector` and `time_before_click` arguments when migrating. PyDoll handles detection automatically.
 
 ## What determines whether the click is accepted
 

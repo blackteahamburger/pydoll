@@ -77,10 +77,9 @@ Alguns sites renderizam o Turnstile depois do carregamento inicial. `time_to_wai
         await tab.go_to('https://a-site-behind-turnstile.com')
     ```
 
-`time_to_wait_captcha` é o único parâmetro de tempo. Se o widget nunca aparecer dentro dessa janela, a interação é ignorada.
+O gerenciador de contexto ignora a interação se o widget não aparecer dentro de `time_to_wait_captcha`. O método para a página atual lança `WaitTimeout` nesse caso.
 
-!!! note "Migrando de versões antigas"
-    `custom_selector` e `time_before_click` ainda existem nesses métodos, mas estão deprecados e são ignorados. A detecção agora é automática, então remova-os do código antigo.
+Ao migrar, remova os argumentos antigos `custom_selector` e `time_before_click`. O PyDoll detecta o widget automaticamente.
 
 ## O que determina se o clique é aceito
 

@@ -77,10 +77,9 @@ Pydoll 通过轮询页面的 shadow DOM 来检测 Cloudflare 控件：它会查�
         await tab.go_to('https://a-site-behind-turnstile.com')
     ```
 
-`time_to_wait_captcha` 是唯一的时序参数。如果控件在这个时间窗口内始终没有出现，这次交互就会被跳过。
+如果在 `time_to_wait_captcha` 内没有找到控件，上下文管理器会跳过本次交互。直接调用当前页面的点击方法时，超时会抛出 `WaitTimeout`。
 
-!!! note "从旧版本迁移"
-    `custom_selector` 和 `time_before_click` 在这些方法上仍然存在，但已被弃用并忽略。现在检测是自动的，所以请把它们从旧代码中移除。
+从旧版本迁移时，请移除 `custom_selector` 和 `time_before_click` 参数。PyDoll 会自动检测控件。
 
 ## 哪些因素决定点击是否被接受
 

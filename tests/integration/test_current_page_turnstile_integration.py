@@ -1,6 +1,6 @@
 """Only ordinary local HTML controls are used in these tests."""
 
-from unittest.mock import AsyncMock
+from urllib.parse import quote
 
 import pytest
 
@@ -21,25 +21,27 @@ async def test_current_document_does_not_reload_or_click_unrelated_controls(tab)
     assert checked['result']['result']['value'] is False
 
 
-def test_sync_action_waits_until_the_browser_action_finishes(ci_chrome_options, monkeypatch):
+def test_sync_clicks_once_on_the_loaded_document(ci_chrome_options):
+    # srcdoc supplies the entire frame locally. Its inert URL fragment is just
+    # the marker used by the existing widget lookup.
+    html = """
+    <title>ready</title>
+    <div id="host"></div>
+    <script>
+    const root = document.getElementById('host').attachShadow({mode: 'open'});
+    const frame = document.createElement('iframe');
+    frame.src = 'about:blank#challenges.cloudflare.com';
+    frame.srcdoc = '<body></body>';
+    frame.onload = () => {
+        const inner = frame.contentDocument.body.attachShadow({mode: 'open'});
+        inner.innerHTML = '<input type="checkbox">';
+        inner.querySelector('input').onclick = () => document.title += '-clicked';
+    };
+    root.appendChild(frame);
+    </script>
+    """
     with Chrome(options=ci_chrome_options) as browser:
         tab = browser.start()
-        tab.go_to(HTML)
-        with pytest.raises(WaitTimeout):
-            tab.click_cloudflare_turnstile(timeout=0)
-
-        async def click(checkbox):
-            await checkbox.click()
-
-        control = tab.find(id='ordinary')
-        monkeypatch.setattr(
-            tab.impl, '_find_cloudflare_shadow_root', AsyncMock(return_value=control.impl)
-        )
-        monkeypatch.setattr(tab.impl, '_click_cloudflare_checkbox', click)
-        assert tab.click_cloudflare_turnstile(timeout=2) is None
-        assert (
-            tab.execute_script('return document.querySelector("input").checked')['result'][
-                'result'
-            ]['value']
-            is True
-        )
+        tab.go_to('data:text/html,' + quote(html))
+        assert tab.click_cloudflare_turnstile(timeout=5) is None
+        assert tab.title() == 'ready-clicked'
