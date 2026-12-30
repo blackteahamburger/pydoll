@@ -137,8 +137,9 @@ from pydoll.playwright._errors import TRANSPORT_ERRORS, Error, translate
 
 
 
-class Playwright(SyncBase[_PlaywrightImpl]):
+class Playwright(SyncBase):
     """The object yielded by ``sync_playwright()``."""
+    _impl: _PlaywrightImpl
 
     @property
     def selectors(self) -> Selectors:
@@ -188,8 +189,9 @@ class Playwright(SyncBase[_PlaywrightImpl]):
         """Close every browser this Playwright launched or attached to."""
         self._run(self._impl.stop())
 
-class BrowserType(SyncBase[_BrowserTypeImpl]):
+class BrowserType(SyncBase):
     """``playwright.chromium``: launches or connects to a Chromium driven by pydoll."""
+    _impl: _BrowserTypeImpl
 
     @property
     def name(self) -> str:
@@ -216,8 +218,9 @@ class BrowserType(SyncBase[_BrowserTypeImpl]):
     def connect(self, ws_endpoint: str, **kwargs: Any) -> Browser:
         return mapping.from_impl(self._run(self._impl.connect(ws_endpoint=mapping.to_impl(ws_endpoint), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-class Selectors(SyncBase[_SelectorsImpl]):
+class Selectors(SyncBase):
     """``playwright.selectors``: only the test id attribute is configurable."""
+    _impl: _SelectorsImpl
 
     def register(self, name: str, script: str | None=None, path: str | Path | None=None, content_script: bool | None=None) -> None:
         self._run(self._impl.register(name=mapping.to_impl(name), script=mapping.to_impl(script), path=mapping.to_impl(path), content_script=mapping.to_impl(content_script)))
@@ -225,8 +228,9 @@ class Selectors(SyncBase[_SelectorsImpl]):
     def set_test_id_attribute(self, attribute_name: str) -> None:
         self._impl.set_test_id_attribute(attribute_name=mapping.to_impl(attribute_name))
 
-class PlaywrightContextManager(SyncBase[_PlaywrightContextManagerImpl]):
+class PlaywrightContextManager(SyncBase):
     """``with sync_playwright() as p:`` and ``sync_playwright().start()``."""
+    _impl: _PlaywrightContextManagerImpl
 
     def __enter__(self) -> Playwright:
         return mapping.from_impl(self._run(self._impl.__aenter__()))
@@ -237,8 +241,9 @@ class PlaywrightContextManager(SyncBase[_PlaywrightContextManagerImpl]):
     def start(self) -> Playwright:
         return mapping.from_impl(self._run(self._impl.start()))
 
-class Browser(SyncBase[_BrowserImpl]):
+class Browser(SyncBase):
     """A running Chromium controlled by pydoll, exposed with Playwright's API."""
+    _impl: _BrowserImpl
 
     @property
     def browser_type(self) -> BrowserType:
@@ -295,8 +300,9 @@ class Browser(SyncBase[_BrowserImpl]):
     def emit(self, event: str, *args: Any) -> None:
         self._impl.emit(mapping.to_impl(event), *[mapping.to_impl(positional) for positional in args])
 
-class BrowserContext(SyncBase[_BrowserContextImpl]):
+class BrowserContext(SyncBase):
     """An isolated browsing session; ``browser.new_context()`` creates one."""
+    _impl: _BrowserContextImpl
 
     def new_page(self) -> Page:
         return mapping.from_impl(self._run(self._impl.new_page()))
@@ -419,8 +425,9 @@ class BrowserContext(SyncBase[_BrowserContextImpl]):
     def emit(self, event: str, *args: Any) -> None:
         self._impl.emit(mapping.to_impl(event), *[mapping.to_impl(positional) for positional in args])
 
-class Page(SyncBase[_PageImpl]):
+class Page(SyncBase):
     """A single tab of a browser context."""
+    _impl: _PageImpl
 
     @property
     def main_frame(self) -> Frame:
@@ -757,8 +764,9 @@ class Page(SyncBase[_PageImpl]):
     def emit(self, event: str, *args: Any) -> None:
         self._impl.emit(mapping.to_impl(event), *[mapping.to_impl(positional) for positional in args])
 
-class Frame(SyncBase[_FrameImpl]):
+class Frame(SyncBase):
     """A document inside a page: the main frame or an ``<iframe>``."""
+    _impl: _FrameImpl
 
     @property
     def page(self) -> Page:
@@ -945,8 +953,9 @@ class Frame(SyncBase[_FrameImpl]):
     def is_visible(self, selector: str, strict: bool | None=None, timeout: float | None=None) -> bool:
         return mapping.from_impl(self._run(self._impl.is_visible(selector=mapping.to_impl(selector), strict=mapping.to_impl(strict), timeout=mapping.to_impl(timeout))))
 
-class Locator(SyncBase[_LocatorImpl]):
+class Locator(SyncBase):
     """A way to find element(s) on the page at any moment."""
+    _impl: _LocatorImpl
 
     @property
     def page(self) -> Page:
@@ -1153,8 +1162,9 @@ class Locator(SyncBase[_LocatorImpl]):
     def screenshot(self, **kwargs: Any) -> bytes:
         return mapping.from_impl(self._run(self._impl.screenshot(**{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-class FrameLocator(SyncBase[_FrameLocatorImpl]):
+class FrameLocator(SyncBase):
     """Entry point to a child frame found by a selector, with the same lazy semantics."""
+    _impl: _FrameLocatorImpl
 
     def locator(self, selector_or_locator: str | Locator, has_text: TextMatch | None=None, has_not_text: TextMatch | None=None, has: Locator | None=None, has_not: Locator | None=None) -> Locator:
         return mapping.from_impl(self._impl.locator(selector_or_locator=mapping.to_impl(selector_or_locator), has_text=mapping.to_impl(has_text), has_not_text=mapping.to_impl(has_not_text), has=mapping.to_impl(has), has_not=mapping.to_impl(has_not)))
@@ -1198,8 +1208,9 @@ class FrameLocator(SyncBase[_FrameLocatorImpl]):
     def owner(self) -> Locator:
         return mapping.from_impl(self._impl.owner)
 
-class JSHandle(SyncBase[_JSHandleImpl]):
+class JSHandle(SyncBase):
     """A reference to a JavaScript object living in a frame."""
+    _impl: _JSHandleImpl
 
     @property
     def object_id(self) -> str:
@@ -1226,8 +1237,9 @@ class JSHandle(SyncBase[_JSHandleImpl]):
     def json_value(self) -> Any:
         return mapping.from_impl(self._run(self._impl.json_value()))
 
-class ElementHandle(SyncBase[_ElementHandleImpl]):
+class ElementHandle(SyncBase):
     """A reference to a DOM element, wrapping a pydoll WebElement."""
+    _impl: _ElementHandleImpl
 
     @property
     def web_element(self) -> WebElement:
@@ -1374,8 +1386,9 @@ class ElementHandle(SyncBase[_ElementHandleImpl]):
     def get_properties(self) -> dict[str, JSHandle]:
         return mapping.from_impl(self._run(self._impl.get_properties()))
 
-class Keyboard(SyncBase[_KeyboardImpl]):
+class Keyboard(SyncBase):
     """``page.keyboard``: low-level key events routed to the focused element."""
+    _impl: _KeyboardImpl
 
     def down(self, key: str) -> None:
         self._run(self._impl.down(key=mapping.to_impl(key)))
@@ -1392,8 +1405,9 @@ class Keyboard(SyncBase[_KeyboardImpl]):
     def press(self, key: str, delay: float | None=None) -> None:
         self._run(self._impl.press(key=mapping.to_impl(key), delay=mapping.to_impl(delay)))
 
-class Mouse(SyncBase[_MouseImpl]):
+class Mouse(SyncBase):
     """``page.mouse``: pointer events in main-frame CSS pixels."""
+    _impl: _MouseImpl
 
     def move(self, x: float, y: float, steps: int | None=None) -> None:
         self._run(self._impl.move(x=mapping.to_impl(x), y=mapping.to_impl(y), steps=mapping.to_impl(steps)))
@@ -1413,14 +1427,16 @@ class Mouse(SyncBase[_MouseImpl]):
     def wheel(self, delta_x: float, delta_y: float) -> None:
         self._run(self._impl.wheel(delta_x=mapping.to_impl(delta_x), delta_y=mapping.to_impl(delta_y)))
 
-class Touchscreen(SyncBase[_TouchscreenImpl]):
+class Touchscreen(SyncBase):
     """``page.touchscreen``: a single-finger tap."""
+    _impl: _TouchscreenImpl
 
     def tap(self, x: float, y: float) -> None:
         self._run(self._impl.tap(x=mapping.to_impl(x), y=mapping.to_impl(y)))
 
-class Request(SyncBase[_RequestImpl]):
+class Request(SyncBase):
     """One HTTP request issued by the page."""
+    _impl: _RequestImpl
 
     @property
     def url(self) -> str:
@@ -1492,8 +1508,9 @@ class Request(SyncBase[_RequestImpl]):
     def sizes(self) -> dict[str, int]:
         return mapping.from_impl(self._run(self._impl.sizes()))
 
-class Response(SyncBase[_ResponseImpl]):
+class Response(SyncBase):
     """The response to a request, with lazy body access."""
+    _impl: _ResponseImpl
 
     @property
     def url(self) -> str:
@@ -1560,8 +1577,9 @@ class Response(SyncBase[_ResponseImpl]):
     def json(self) -> Any:
         return mapping.from_impl(self._run(self._impl.json()))
 
-class Route(SyncBase[_RouteImpl]):
+class Route(SyncBase):
     """A paused request that a route handler decides how to serve."""
+    _impl: _RouteImpl
 
     @property
     def request(self) -> Request:
@@ -1588,8 +1606,9 @@ class Route(SyncBase[_RouteImpl]):
         """
         return mapping.from_impl(self._run(self._impl.fetch(url=mapping.to_impl(url), method=mapping.to_impl(method), headers=mapping.to_impl(headers), post_data=mapping.to_impl(post_data), max_redirects=mapping.to_impl(max_redirects), max_retries=mapping.to_impl(max_retries), timeout=mapping.to_impl(timeout))))
 
-class APIResponse(SyncBase[_APIResponseImpl]):
+class APIResponse(SyncBase):
     """A fetched response that ``route.fulfill(response=...)`` can replay."""
+    _impl: _APIResponseImpl
 
     @property
     def url(self) -> str:
@@ -1616,8 +1635,9 @@ class APIResponse(SyncBase[_APIResponseImpl]):
     def json(self) -> Any:
         return mapping.from_impl(self._run(self._impl.json()))
 
-class Dialog(SyncBase[_DialogImpl]):
+class Dialog(SyncBase):
     """A JavaScript ``alert``, ``confirm``, ``prompt`` or ``beforeunload`` dialog."""
+    _impl: _DialogImpl
 
     @property
     def type(self) -> str:
@@ -1641,8 +1661,9 @@ class Dialog(SyncBase[_DialogImpl]):
     def dismiss(self) -> None:
         self._run(self._impl.dismiss())
 
-class ConsoleMessage(SyncBase[_ConsoleMessageImpl]):
+class ConsoleMessage(SyncBase):
     """A ``console.*`` call made by the page."""
+    _impl: _ConsoleMessageImpl
 
     @property
     def type(self) -> str:
@@ -1668,8 +1689,9 @@ class ConsoleMessage(SyncBase[_ConsoleMessageImpl]):
     def timestamp(self) -> Any:
         return mapping.from_impl(self._impl.timestamp)
 
-class FileChooser(SyncBase[_FileChooserImpl]):
+class FileChooser(SyncBase):
     """A file input that opened its picker; call ``set_files`` to answer it."""
+    _impl: _FileChooserImpl
 
     @property
     def page(self) -> Page:
@@ -1685,8 +1707,9 @@ class FileChooser(SyncBase[_FileChooserImpl]):
     def set_files(self, files: str | Path | Sequence[str | Path] | Any, timeout: float | None=None) -> None:
         self._run(self._impl.set_files(files=mapping.to_impl(files), timeout=mapping.to_impl(timeout)))
 
-class Download(SyncBase[_DownloadImpl]):
+class Download(SyncBase):
     """A download that started in the page; the file lands in the context's download directory."""
+    _impl: _DownloadImpl
 
     @property
     def page(self) -> Page:
@@ -1715,8 +1738,9 @@ class Download(SyncBase[_DownloadImpl]):
     def cancel(self) -> None:
         self._run(self._impl.cancel())
 
-class EventInfo(SyncBase[_EventInfoImpl[T]]):
+class EventInfo(SyncBase, Generic[T]):
     """Result placeholder returned by ``expect_*`` context managers."""
+    _impl: _EventInfoImpl
 
     @property
     def value(self) -> T:

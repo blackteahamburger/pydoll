@@ -178,7 +178,7 @@ with Chrome() as browser:
     print(run_sync(describe(tab.impl)))
 ```
 
-The result is returned unchanged, including any async objects. Exceptions propagate. The optional `timeout` in seconds requests cancellation. Put the deadline inside the coroutine if cleanup must finish before returning. On the PyDoll loop itself, await the coroutine directly.
+A pending Future or Task must belong to PyDoll’s loop. The result is returned unchanged, including any async objects. Exceptions propagate. If the optional `timeout` in seconds expires, `run_sync()` requests cancellation and raises `concurrent.futures.TimeoutError`. Set a deadline inside the coroutine if cleanup must finish before returning. On the PyDoll loop itself, await the coroutine directly.
 
 ## What's next
 

@@ -25,7 +25,6 @@ import weakref
 from typing import Any, Awaitable, Callable, Generic, TypeVar
 
 T = TypeVar('T')
-ImplT = TypeVar('ImplT')
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +93,7 @@ class EventLoopThread:
         self._loop.run_forever()
 
     def run(self, awaitable: Awaitable[T], timeout: float | None = None) -> T:
-        """Run a coroutine on the loop from another thread and wait for its result."""
+        """Run an awaitable on the loop from another thread and wait for its result."""
         if self._closed:
             if inspect.iscoroutine(awaitable):
                 awaitable.close()
@@ -189,14 +188,15 @@ async def _await(awaitable: Awaitable[T]) -> T:
 def run_sync(awaitable: Awaitable[T], timeout: float | None = None) -> T:
     """Run an awaitable on PyDoll's sync loop and return its result unchanged.
 
-    Pass an async extension the underlying object, for example
-    ``run_sync(describe(tab.impl))``. Exceptions propagate to the caller.
-    A timeout in seconds requests cancellation and raises
-    ``concurrent.futures.TimeoutError``.
-    If the caller must wait for cleanup, put the deadline inside the coroutine.
+    Use ``run_sync(describe(tab.impl))`` to call an async extension. Any pending
+    futures and tasks must belong to PyDoll's loop. Exceptions propagate to
+    the caller. Set a deadline inside the coroutine if cleanup must finish
+    before this call returns.
 
     Raises:
-        SyncError: Called on the thread running PyDoll's sync loop.
+        SyncError: Called from PyDoll's sync loop thread.
+        concurrent.futures.TimeoutError: The wait exceeded ``timeout`` seconds.
+            Cancellation is requested but cleanup may still be running.
     """
     return EventLoopThread.instance().run(awaitable, timeout)
 
@@ -340,10 +340,10 @@ class Mapping:
 mapping = Mapping()
 
 
-class SyncBase(Generic[ImplT]):
+class SyncBase:
     """Base of every generated facade: holds the implementation object."""
 
-    def __init__(self, impl: ImplT) -> None:
+    def __init__(self, impl: Any) -> None:
         self._impl = impl
         mapping._cache[id(impl)] = self
 
@@ -355,8 +355,8 @@ class SyncBase(Generic[ImplT]):
         return facade
 
     @property
-    def impl(self) -> ImplT:
-        """The underlying async object for use on the PyDoll loop via run_sync()."""
+    def impl(self) -> Any:
+        """The underlying asynchronous object."""
         return self._impl
 
     def _run(self, awaitable: Any) -> Any:

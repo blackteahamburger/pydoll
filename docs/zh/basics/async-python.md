@@ -178,7 +178,7 @@ with Chrome() as browser:
     print(run_sync(describe(tab.impl)))
 ```
 
-返回值会原样传回，包括异步对象。异常会向调用方传播。可选的 `timeout` 以秒为单位，超时时请求取消任务。如需等待清理结束，请在协程内设置超时。在 PyDoll 事件循环中应直接使用 `await`。
+尚未完成的 Future 或 Task 必须属于 PyDoll 的事件循环。返回值会原样传回，包括异步对象。异常会向调用方传播。可选的 `timeout` 以秒为单位。超时后，`run_sync()` 请求取消任务并抛出 `concurrent.futures.TimeoutError`。如需等待清理结束，请在协程内设置超时。在 PyDoll 事件循环中应直接使用 `await`。
 
 ## 下一步
 

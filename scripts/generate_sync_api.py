@@ -517,11 +517,11 @@ def _emit_class(module_name: str, class_name: str, target: Target, naming: Namin
     node = _class_node(cls)
     doc = _docstring(node)
     type_params = _generic_parameters(node)
-    params = f'[{", ".join(type_params)}]' if type_params else ''
-    bases = f'SyncBase[_{facade_name}Impl{params}]'
+    bases = 'SyncBase' if not type_params else f'SyncBase, Generic[{", ".join(type_params)}]'
     lines = [f'class {facade_name}({bases}):']
     if doc:
         lines.append(f'    {doc}')
+    lines.append(f'    _impl: _{facade_name}Impl')
     methods = _collect_methods(cls)
     method_names = {method.name for method in methods}
     for attribute in _class_attributes(cls):

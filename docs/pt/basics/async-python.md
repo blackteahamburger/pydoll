@@ -178,7 +178,7 @@ with Chrome() as browser:
     print(run_sync(describe(tab.impl)))
 ```
 
-O resultado é devolvido sem conversão, inclusive se for um objeto assíncrono. As exceções são propagadas. O `timeout` opcional em segundos solicita o cancelamento. Para aguardar a limpeza, defina o prazo dentro da corrotina. No próprio loop do PyDoll, use `await` diretamente.
+Um Future ou Task pendente deve pertencer ao loop do PyDoll. O resultado é devolvido sem conversão, inclusive se for um objeto assíncrono. As exceções são propagadas. Se o `timeout` opcional em segundos expirar, `run_sync()` solicita o cancelamento e lança `concurrent.futures.TimeoutError`. Para aguardar a limpeza, defina o prazo dentro da corrotina. No próprio loop do PyDoll, use `await` diretamente.
 
 ## Próximos passos
 
