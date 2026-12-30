@@ -187,19 +187,17 @@ async def test_fractional_dpr_screen_reaches_oopif_rounded(
         await tab.apply_fingerprint({'screen': MOBILE_SCREEN})
         await tab.go_to(url)
 
-        data = await _read_oopif_screen(browser, tab)
+        result = await tab.execute_script('return window.devicePixelRatio', return_by_value=True)
+        assert result['result']['result']['value'] == MOBILE_SCREEN['device_pixel_ratio']
+
+        # A child of the emulated page can also see that page's fractional scale.
+        # A separate tab shares the virtual screen without the per-page override.
+        screen_tab = await browser.new_tab(url)
+        data = await _read_oopif_screen(browser, screen_tab)
         assert data['width'] == 384
         assert data['height'] == 832
         assert data['colorDepth'] == 24
-        infos = await tab._execute_command(EmulationCommands.get_screen_infos())
-        primary = next(screen for screen in infos['result']['screenInfos'] if screen['isPrimary'])
-        assert primary['devicePixelRatio'] == 4
-        result = await tab.execute_script('return window.devicePixelRatio', return_by_value=True)
-        page_dpr = result['result']['result']['value']
-        assert page_dpr == MOBILE_SCREEN['device_pixel_ratio']
-        # The reporter runs during parsing. Depending on when Chrome applies
-        # the page metrics, it observes the virtual screen or the page scale.
-        assert data['dpr'] in {primary['devicePixelRatio'], page_dpr}
+        assert data['dpr'] == 4
 
 
 # A Windows/NVIDIA identity whose WebGL renderer is a host-independent marker: no
