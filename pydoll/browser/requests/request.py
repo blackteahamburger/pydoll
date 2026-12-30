@@ -9,7 +9,7 @@ import asyncio
 import json as jsonlib
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from uuid import uuid4
@@ -431,7 +431,7 @@ class _RequestCapture:
         self._received_extra: list[tuple[str, Headers]] = []
         self._redirects_with_extra = 0
         self._has_extra: bool | None = None
-        self._extra_ready = asyncio.Event()
+        self._extra_ready: asyncio.Future[None] | None = None
 
     def request_sent(self, event: RequestWillBeSentEvent) -> None:
         params = event.get('params')
@@ -458,7 +458,6 @@ class _RequestCapture:
         if params and params['requestId'] == self._request_id:
             self._response = params['response']['headers']
             self._has_extra = params.get('hasExtraInfo')
-            self._check_extra_info()
 
     def request_extra(self, event: RequestWillBeSentExtraInfoEvent) -> None:
         params = event.get('params')
@@ -483,17 +482,21 @@ class _RequestCapture:
 
     def _check_extra_info(self) -> None:
         if (
-            self._has_extra
+            self._extra_ready is not None
+            and not self._extra_ready.done()
             and self._final_extra(self._sent_extra) is not None
             and self._final_extra(self._received_extra) is not None
         ):
-            self._extra_ready.set()
+            self._extra_ready.set_result(None)
 
     async def wait_for_extra_info(self) -> None:
         """The fetch promise can resolve before both advertised ExtraInfo events arrive."""
-        if self._has_extra and not self._extra_ready.is_set():
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._extra_ready.wait(), _EXTRA_INFO_TIMEOUT)
+        if not self._has_extra:
+            return
+        self._extra_ready = asyncio.get_running_loop().create_future()
+        self._check_extra_info()
+        if not self._extra_ready.done():
+            await asyncio.wait({self._extra_ready}, timeout=_EXTRA_INFO_TIMEOUT)
 
     @staticmethod
     def _headers(primary: Headers, extra: Headers) -> list[HeaderEntry]:

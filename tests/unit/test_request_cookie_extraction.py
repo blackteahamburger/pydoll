@@ -141,3 +141,14 @@ async def test_extra_info_wait_respects_cancellation():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+@pytest.mark.asyncio
+async def test_cancellation_with_the_last_extra_header_reaches_the_caller():
+    capture = _incomplete_capture()
+    task = asyncio.create_task(capture.wait_for_extra_info())
+    await asyncio.sleep(0)
+    capture.request_extra({'params': {'requestId': 'main', 'headers': {}}})
+    assert task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
