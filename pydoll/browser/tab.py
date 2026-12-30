@@ -17,6 +17,7 @@ from typing import (
     AsyncGenerator,
     Awaitable,
     Callable,
+    Literal,
     TypeVar,
     cast,
 )
@@ -181,6 +182,8 @@ class Tab(FindElementsMixin):
         self._ws_address = ws_address
         self._browser_context_id = browser_context_id
         self._connection_handler = connection_handler or self._get_connection_handler()
+        self._event_domain_lock = asyncio.Lock()
+        self._event_domain_users: dict[str, int] = {}
         self._page_events_enabled = False
         self._network_events_enabled = False
         self._fetch_events_enabled = False
@@ -1065,6 +1068,54 @@ class Tab(FindElementsMixin):
                 raise WaitTimeout(f'Timed out after {timeout}s waiting for an element to disappear')
             await interval.wait()
 
+    @asynccontextmanager
+    async def _event_domain(self, domain: Literal['page', 'network']) -> AsyncGenerator[None, None]:
+        """Release a domain enabled here only after its last user exits."""
+        async with self._event_domain_lock:
+            if domain == 'page':
+                enabled = self.page_events_enabled
+                enable, disable = self.enable_page_events, self.disable_page_events
+            else:
+                enabled = self.network_events_enabled
+                enable, disable = self.enable_network_events, self.disable_network_events
+
+            if not enabled:
+                try:
+                    await enable()
+                except asyncio.CancelledError:
+                    # The browser may already have accepted the enable command.
+                    with contextlib.suppress(Exception):
+                        await disable()
+                    raise
+                self._event_domain_users.setdefault(domain, 0)
+            managed = domain in self._event_domain_users
+            if managed:
+                self._event_domain_users[domain] += 1
+
+        try:
+            yield
+        finally:
+            if managed:
+                async with self._event_domain_lock:
+                    self._event_domain_users[domain] -= 1
+                    if not self._event_domain_users[domain]:
+                        del self._event_domain_users[domain]
+                        with contextlib.suppress(Exception):
+                            await disable()
+
+    @asynccontextmanager
+    async def _listen_for_events(
+        self,
+        domain: Literal['page', 'network'],
+        *listeners: tuple[str, CDPCallback],
+    ) -> AsyncGenerator[None, None]:
+        """Unregister only listeners installed here, even after partial setup."""
+        async with self._event_domain(domain), contextlib.AsyncExitStack() as stack:
+            for event, listener in listeners:
+                callback_id = await self.on(event, listener)
+                stack.push_async_callback(self.remove_callback, callback_id)
+            yield
+
     async def wait_for_network_idle(self, idle_time: float = 0.5, timeout: float = 30) -> None:
         """
         Wait until the page has had no network requests in flight for ``idle_time`` seconds.
@@ -1097,15 +1148,12 @@ class Tab(FindElementsMixin):
             if not in_flight:
                 quiet_since = loop.time()
 
-        owns_network_events = not self._network_events_enabled
-        if owns_network_events:
-            await self.enable_network_events()
-        callback_ids = [
-            await self.on(NetworkEvent.REQUEST_WILL_BE_SENT, started),
-            await self.on(NetworkEvent.LOADING_FINISHED, finished),
-            await self.on(NetworkEvent.LOADING_FAILED, finished),
-        ]
-        try:
+        async with self._listen_for_events(
+            'network',
+            (NetworkEvent.REQUEST_WILL_BE_SENT, started),
+            (NetworkEvent.LOADING_FINISHED, finished),
+            (NetworkEvent.LOADING_FAILED, finished),
+        ):
             while True:
                 if not in_flight and loop.time() - quiet_since >= idle_time:
                     return
@@ -1115,13 +1163,6 @@ class Tab(FindElementsMixin):
                         f'({len(in_flight)} requests in flight)'
                     )
                 await asyncio.sleep(min(0.05, idle_time))
-        finally:
-            for callback_id in callback_ids:
-                with contextlib.suppress(Exception):
-                    await self.remove_callback(callback_id)
-            if owns_network_events:
-                with contextlib.suppress(Exception):
-                    await self.disable_network_events()
 
     @asynccontextmanager
     async def expect_navigation(
@@ -1160,14 +1201,11 @@ class Tab(FindElementsMixin):
             if navigated.done():
                 loaded.set()
 
-        owns_page_events = not self._page_events_enabled
-        if owns_page_events:
-            await self.enable_page_events()
-        callback_ids = [
-            await self.on(PageEvent.FRAME_NAVIGATED, on_frame_navigated),
-            await self.on(load_event, on_loaded),
-        ]
-        try:
+        async with self._listen_for_events(
+            'page',
+            (PageEvent.FRAME_NAVIGATED, on_frame_navigated),
+            (load_event, on_loaded),
+        ):
             yield
             deadline = loop.time() + timeout
             try:
@@ -1175,13 +1213,6 @@ class Tab(FindElementsMixin):
                 await asyncio.wait_for(loaded.wait(), max(deadline - loop.time(), 0))
             except asyncio.TimeoutError:
                 raise WaitTimeout(f'Timed out after {timeout}s waiting for a navigation')
-        finally:
-            for callback_id in callback_ids:
-                with contextlib.suppress(Exception):
-                    await self.remove_callback(callback_id)
-            if owns_page_events:
-                with contextlib.suppress(Exception):
-                    await self.disable_page_events()
 
     @asynccontextmanager
     async def expect_request(
@@ -1212,24 +1243,17 @@ class Tab(FindElementsMixin):
             if not seen.done() and matches(request['url']):
                 seen.set_result(event['params'])
 
-        owns_network_events = not self._network_events_enabled
-        if owns_network_events:
-            await self.enable_network_events()
-        callback_id = await self.on(NetworkEvent.REQUEST_WILL_BE_SENT, on_request)
-        handle = RequestHandle()
-        try:
+        async with self._listen_for_events(
+            'network',
+            (NetworkEvent.REQUEST_WILL_BE_SENT, on_request),
+        ):
+            handle = RequestHandle()
             yield handle
             try:
                 params = await asyncio.wait_for(seen, timeout)
             except asyncio.TimeoutError:
                 raise WaitTimeout(f'Timed out after {timeout}s waiting for a request to {url!r}')
             handle._fill(params)
-        finally:
-            with contextlib.suppress(Exception):
-                await self.remove_callback(callback_id)
-            if owns_network_events:
-                with contextlib.suppress(Exception):
-                    await self.disable_network_events()
 
     @asynccontextmanager
     async def expect_response(
@@ -1279,16 +1303,13 @@ class Tab(FindElementsMixin):
             aborted = event['params'].get('canceled', False) or 'ERR_ABORTED' in error_text
             finished.set_result(status in _BODILESS_STATUSES and aborted)
 
-        owns_network_events = not self._network_events_enabled
-        if owns_network_events:
-            await self.enable_network_events()
-        callback_ids = [
-            await self.on(NetworkEvent.RESPONSE_RECEIVED, on_response),
-            await self.on(NetworkEvent.LOADING_FINISHED, on_finished),
-            await self.on(NetworkEvent.LOADING_FAILED, on_finished),
-        ]
-        handle = ResponseHandle()
-        try:
+        async with self._listen_for_events(
+            'network',
+            (NetworkEvent.RESPONSE_RECEIVED, on_response),
+            (NetworkEvent.LOADING_FINISHED, on_finished),
+            (NetworkEvent.LOADING_FAILED, on_finished),
+        ):
+            handle = ResponseHandle()
             yield handle
             try:
                 params = await asyncio.wait_for(received, timeout)
@@ -1309,13 +1330,6 @@ class Tab(FindElementsMixin):
                     else result['body'].encode('utf-8')
                 )
             handle._fill(params, body)
-        finally:
-            for callback_id in callback_ids:
-                with contextlib.suppress(Exception):
-                    await self.remove_callback(callback_id)
-            if owns_network_events:
-                with contextlib.suppress(Exception):
-                    await self.disable_network_events()
 
     async def refresh(
         self,
@@ -2170,10 +2184,6 @@ class Tab(FindElementsMixin):
         page_loaded = asyncio.Event()
         renderer_crashed = asyncio.Event()
         event_name = self._PAGE_LOAD_EVENT_MAP[target_state]
-        cleanup_page_events = not self._page_events_enabled
-
-        if cleanup_page_events:
-            await self.enable_page_events()
 
         def on_loaded(_: dict):
             page_loaded.set()
@@ -2181,25 +2191,16 @@ class Tab(FindElementsMixin):
         def on_crashed(_: dict):
             renderer_crashed.set()
 
-        callback_id = await self.on(event_name, on_loaded)
-        crash_callback_id = await self.on(InspectorEvent.TARGET_CRASHED, on_crashed)
-        logger.debug('Waiting for page load via %s (timeout=%ss)', event_name, timeout)
-
-        try:
+        async with self._listen_for_events(
+            'page', (event_name, on_loaded), (InspectorEvent.TARGET_CRASHED, on_crashed)
+        ):
+            logger.debug('Waiting for page load via %s (timeout=%ss)', event_name, timeout)
             yield
-            await self._wait_loaded_or_lost(page_loaded, renderer_crashed, timeout)
+            try:
+                await self._wait_loaded_or_lost(page_loaded, renderer_crashed, timeout)
+            except asyncio.TimeoutError as error:
+                raise PageLoadTimeout() from error
             logger.debug('Page load event received: %s', event_name)
-        except asyncio.TimeoutError:
-            logger.error(f'Page load timeout after {timeout}s waiting for {event_name}')
-            raise PageLoadTimeout()
-        finally:
-            with contextlib.suppress(Exception):
-                await self.remove_callback(callback_id)
-            with contextlib.suppress(Exception):
-                await self.remove_callback(crash_callback_id)
-            if cleanup_page_events:
-                with contextlib.suppress(Exception):
-                    await self.disable_page_events()
 
     async def _recover_crashed_renderer(self, timeout: float) -> None:
         logger.info('Tab renderer crashed; starting a new one before navigating')

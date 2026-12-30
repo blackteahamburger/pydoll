@@ -15,31 +15,18 @@ import pytest
 from pydoll.browser.requests.har_recorder import HarRecorder
 
 
-class _FakeTab:
-    network_events_enabled = True
-
-    def __init__(self):
-        self.removed: list[int] = []
-        self.network_disabled = False
-
-    async def remove_callback(self, callback_id):
-        self.removed.append(callback_id)
-
-    async def disable_network_events(self):
-        self.network_disabled = True
-
-
 @pytest.mark.asyncio
-async def test_stop_awaits_in_flight_body_tasks_and_cleans_up():
-    fake_tab = _FakeTab()
+async def test_stop_awaits_in_flight_body_tasks_and_cleans_up(fake_tab, fake_conn):
     recorder = HarRecorder(tab=fake_tab)
-    recorder._network_was_enabled = True
-    recorder._callback_ids = [1, 2, 3]
+    await recorder.start()
+    assert len(fake_conn._callbacks) == 7
 
     completed: list[bool] = []
 
     async def slow_body_fetch():
         await asyncio.sleep(0.02)
+        assert not fake_conn._callbacks
+        assert fake_tab.network_events_enabled
         completed.append(True)
 
     recorder._body_tasks = [asyncio.ensure_future(slow_body_fetch())]
@@ -48,13 +35,14 @@ async def test_stop_awaits_in_flight_body_tasks_and_cleans_up():
 
     assert completed == [True]
     assert recorder._body_tasks == []
-    assert fake_tab.removed == [1, 2, 3]
-    assert fake_tab.network_disabled is True
+    assert not fake_conn._callbacks
+    assert not fake_tab.network_events_enabled
 
 
 @pytest.mark.asyncio
-async def test_stop_flushes_in_flight_request_as_pending_entry():
-    recorder = HarRecorder(tab=_FakeTab())
+async def test_stop_flushes_in_flight_request_as_pending_entry(fake_tab):
+    recorder = HarRecorder(tab=fake_tab)
+    await recorder.start()
     recorder._on_request_will_be_sent({
         'params': {
             'requestId': 'r1',
@@ -74,11 +62,10 @@ async def test_stop_flushes_in_flight_request_as_pending_entry():
     assert entry['response']['statusText'] == '(pending)'
 
 
-class _BodyTab(_FakeTab):
+class _BodyTab:
     """Fake tab whose getResponseBody returns empty until a given attempt."""
 
     def __init__(self, body: str, ready_on_attempt: int):
-        super().__init__()
         self._body = body
         self._ready_on_attempt = ready_on_attempt
         self.body_calls = 0

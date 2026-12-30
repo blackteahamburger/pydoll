@@ -11,10 +11,11 @@ import asyncio
 import base64
 import json
 import logging
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from pydoll.commands.network_commands import NetworkCommands
@@ -77,11 +78,9 @@ class HarRecorder:
     def __init__(self, tab: Tab, resource_types: list[ResourceType] | None = None):
         self._tab = tab
         self._resource_types = frozenset(resource_types) if resource_types else None
-        self._callback_ids: list[int] = []
+        self._stack = AsyncExitStack()
         self._pending: dict[str, dict[str, Any]] = {}
         self._entries: list[HarEntry] = []
-        self._start_time: datetime | None = None
-        self._network_was_enabled: bool = False
         self._body_tasks: list[asyncio.Task] = []
         self._data_received_sizes: dict[str, int] = {}
 
@@ -91,49 +90,35 @@ class HarRecorder:
         Enables network events if not already on, and registers callbacks
         for the 7 CDP events needed to build HAR entries.
         """
-        if not self._tab.network_events_enabled:
-            await self._tab.enable_network_events()
-            self._network_was_enabled = True
-            logger.debug('HAR recorder enabled network events')
-
-        self._start_time = datetime.now(tz=timezone.utc)
-
-        _cb = Callable[[dict], Any]
-        events_and_handlers: list[tuple[str, _cb]] = [
-            (NetworkEvent.REQUEST_WILL_BE_SENT, cast(_cb, self._on_request_will_be_sent)),
-            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, cast(_cb, self._on_request_extra_info)),
-            (NetworkEvent.RESPONSE_RECEIVED, cast(_cb, self._on_response_received)),
-            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, cast(_cb, self._on_response_extra_info)),
-            (NetworkEvent.DATA_RECEIVED, cast(_cb, self._on_data_received)),
-            (NetworkEvent.LOADING_FINISHED, cast(_cb, self._on_loading_finished)),
-            (NetworkEvent.LOADING_FAILED, cast(_cb, self._on_loading_failed)),
+        events_and_handlers: list[tuple[str, Callable[[Any], None]]] = [
+            (NetworkEvent.REQUEST_WILL_BE_SENT, self._on_request_will_be_sent),
+            (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, self._on_request_extra_info),
+            (NetworkEvent.RESPONSE_RECEIVED, self._on_response_received),
+            (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, self._on_response_extra_info),
+            (NetworkEvent.DATA_RECEIVED, self._on_data_received),
+            (NetworkEvent.LOADING_FINISHED, self._on_loading_finished),
+            (NetworkEvent.LOADING_FAILED, self._on_loading_failed),
         ]
 
-        for event_name, handler in events_and_handlers:
-            callback_id = await self._tab.on(event_name, handler)
-            self._callback_ids.append(callback_id)
-
-        logger.info('HAR recorder started, registered %d callbacks', len(self._callback_ids))
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(self._tab._event_domain('network'))
+            # Stop admitting new entries before fetching the last response bodies.
+            stack.push_async_callback(self._finish)
+            for event_name, handler in events_and_handlers:
+                callback_id = await self._tab.on(event_name, handler)
+                stack.push_async_callback(self._tab.remove_callback, callback_id)
+            self._stack = stack.pop_all()
 
     async def stop(self) -> None:
-        """Stop recording and clean up.
+        """Remove listeners, drain body fetches, then release the network domain."""
+        await self._stack.aclose()
 
-        Removes all registered callbacks, waits for pending body fetches,
-        flushes pending entries, and optionally disables network events.
-        """
-        for callback_id in self._callback_ids:
-            await self._tab.remove_callback(callback_id)
-        self._callback_ids.clear()
-
+    async def _finish(self) -> None:
         if self._body_tasks:
             await asyncio.gather(*self._body_tasks, return_exceptions=True)
             self._body_tasks.clear()
 
         self._flush_pending()
-
-        if self._network_was_enabled:
-            await self._tab.disable_network_events()
-            self._network_was_enabled = False
 
         logger.info('HAR recorder stopped, captured %d entries', len(self._entries))
 
