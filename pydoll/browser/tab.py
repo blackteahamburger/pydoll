@@ -1285,10 +1285,9 @@ class Tab(FindElementsMixin):
             frame = event['params']['frame']
             if frame.get('parentId'):
                 return
-            if matches is not None and not matches(frame.get('url', '')):
-                return
-            if not navigated.done():
-                navigated.set_result(frame.get('url', ''))
+            url = frame.get('url', '')
+            if _matches_url(navigated, matches, url):
+                navigated.set_result(url)
 
         def on_loaded(event: dict) -> None:
             if navigated.done() and not loaded.done():
@@ -1331,7 +1330,7 @@ class Tab(FindElementsMixin):
 
         def on_request(event: dict) -> None:
             request = event['params']['request']
-            if not seen.done() and matches(request['url']):
+            if _matches_url(seen, matches, request['url']):
                 seen.set_result(event['params'])
 
         async with self._listen_for_events(
@@ -1374,7 +1373,7 @@ class Tab(FindElementsMixin):
 
         def on_response(event: dict) -> None:
             params = event['params']
-            if not received.done() and matches(params['response']['url']):
+            if _matches_url(received, matches, params['response']['url']):
                 captured.append(params)
                 received.set_result(params)
 
@@ -2506,6 +2505,23 @@ async def _wait_for_event(
 _SUCCESS_STATUSES = range(200, 300)
 _BODILESS_STATUSES = frozenset({204, 205, 304})
 _FALSY_UNSERIALIZABLE = frozenset({'NaN', '-0', '0n'})
+
+
+def _matches_url(
+    waiting: asyncio.Future[Any], matches: Callable[[str], bool] | None, url: str
+) -> bool:
+    """Pass predicate errors to the waiting caller, outside the event dispatcher."""
+    if waiting.done():
+        return False
+    try:
+        return matches is None or matches(url)
+    except asyncio.CancelledError:
+        waiting.cancel()
+    except Exception as error:
+        waiting.set_exception(error)
+        # The body may itself fail before the context gets to await this future.
+        waiting.exception()
+    return False
 
 
 def _remote_object_is_truthy(remote: RemoteObject) -> bool:
