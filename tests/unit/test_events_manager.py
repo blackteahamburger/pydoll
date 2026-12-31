@@ -8,6 +8,7 @@ from typing import Callable
 import pytest
 
 from pydoll.connection.managers import EventsManager
+from pydoll.connection.managers.events_manager import BackgroundCallback
 
 
 async def _wait_until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
@@ -310,6 +311,31 @@ async def test_public_listeners_do_not_hold_up_the_next_event(fake_tab, target, 
     await manager.process_event({'method': 'second'})
     await asyncio.wait_for(completed.wait(), 1)
     assert seen == [first]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('background', [False, True])
+async def test_foreign_listener_future_is_neither_retained_nor_cancelled(background, caplog):
+    other = asyncio.new_event_loop()
+    pending = other.create_future()
+    manager = EventsManager()
+    seen = []
+
+    def callback(_):
+        return pending
+
+    try:
+        manager.register_callback('test', BackgroundCallback(callback) if background else callback)
+        manager.register_callback('test', seen.append)
+        event = {'method': 'test'}
+        await manager.process_event(event)
+        assert seen == [event]
+        assert not pending.done()
+        assert not manager._pending_callbacks
+        assert 'different loop' in caplog.text
+    finally:
+        pending.cancel()
+        other.close()
 
 
 @pytest.mark.asyncio

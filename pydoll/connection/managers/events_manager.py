@@ -240,13 +240,17 @@ class EventsManager:
 
                 if not inspect.isawaitable(result):
                     continue
-                if isinstance(callback, BackgroundCallback):
-                    future = asyncio.ensure_future(result)
+                background = isinstance(callback, BackgroundCallback)
+                if not background and not asyncio.isfuture(result):
+                    await result
+                    continue
+
+                # Validate ownership before registering anything on a returned future.
+                future = asyncio.ensure_future(result, loop=asyncio.get_running_loop())
+                if background:
                     self._pending_callbacks.add(future)
                     future.add_done_callback(self._callback_done)
-                elif asyncio.isfuture(result):
-                    await self._await_listener_future(result)
                 else:
-                    await result
+                    await self._await_listener_future(future)
             except Exception:
                 logger.exception('Error in callback %s', cb_id)

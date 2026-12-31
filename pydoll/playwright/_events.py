@@ -98,7 +98,8 @@ class EventEmitter:
             try:
                 matched = True if predicate is None else predicate(value)
                 if inspect.isawaitable(matched):
-                    check = asyncio.ensure_future(matched)
+                    # Never retain or cancel another event loop's future on timeout.
+                    check = asyncio.ensure_future(matched, loop=loop)
                     pending.add(check)
                     check.add_done_callback(partial(checked, value))
                 elif matched and not future.done():

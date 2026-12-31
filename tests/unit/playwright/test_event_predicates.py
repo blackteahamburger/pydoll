@@ -46,6 +46,25 @@ async def test_immediate_emission_checks_async_results(fake_tab, tmp_path, owner
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('owner', ['page', 'context', 'response'])
+async def test_a_foreign_predicate_future_is_rejected_without_cancelling_it(
+    fake_tab, tmp_path, owner
+):
+    other = asyncio.new_event_loop()
+    pending = other.create_future()
+    try:
+        emitter, wait = _wait(_page(fake_tab, tmp_path), owner, lambda _: pending)
+        with pytest.raises(ValueError, match='different loop'):
+            async with wait:
+                emitter.emit('response', 1)
+        assert not pending.done()
+        assert not emitter.listener_count('response')
+    finally:
+        pending.cancel()
+        other.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('owner', ['page', 'context', 'response'])
 @pytest.mark.parametrize('deferred', [True, False])
 async def test_predicate_errors_propagate_directly(fake_tab, tmp_path, owner, deferred):
     def fail(value):
