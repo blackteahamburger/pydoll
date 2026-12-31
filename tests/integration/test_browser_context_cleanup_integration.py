@@ -157,19 +157,14 @@ async def test_a_popup_listed_from_a_context_belongs_to_it_and_goes_with_it(brow
 
 @pytest.mark.asyncio
 async def test_tabs_listed_in_the_default_context_report_no_context(browser):
-    tabs = await browser.get_opened_tabs()
-    default_tabs = [tab for tab in tabs if tab.target_id not in _created_context_tabs(browser)]
-    assert default_tabs
-    assert all(tab.browser_context_id is None for tab in default_tabs)
-
-
-def _created_context_tabs(browser) -> set[str]:
-    """Target ids of the registered tabs that new_tab() opened in a created context."""
-    return {
-        target_id
-        for target_id, tab in browser._tabs_opened.items()
-        if tab.browser_context_id is not None
-    }
+    # Create a default-context target outside PyDoll so the listing must discover it.
+    response = await browser.execute_command(TargetCommands.create_target(url='about:blank'))
+    target_id = response['result']['targetId']
+    default_tab = next(tab for tab in await browser.get_opened_tabs() if tab.target_id == target_id)
+    try:
+        assert default_tab.browser_context_id is None
+    finally:
+        await default_tab.close()
 
 
 @pytest.mark.asyncio

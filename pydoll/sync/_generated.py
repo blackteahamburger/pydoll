@@ -289,7 +289,7 @@ class Chrome(SyncBase[_ChromeImpl]):
         return mapping.from_impl(self._run(self._impl.delete_browser_context(browser_context_id=mapping.to_impl(browser_context_id))))
 
     def get_browser_contexts(self) -> list[str]:
-        """Get all browser context IDs including the default context."""
+        """Get the IDs of created browser contexts, excluding the default context."""
         return mapping.from_impl(self._run(self._impl.get_browser_contexts()))
 
     def new_tab(self, url: str='', browser_context_id: str | None=None) -> Tab:
@@ -646,7 +646,7 @@ class Edge(SyncBase[_EdgeImpl]):
         return mapping.from_impl(self._run(self._impl.delete_browser_context(browser_context_id=mapping.to_impl(browser_context_id))))
 
     def get_browser_contexts(self) -> list[str]:
-        """Get all browser context IDs including the default context."""
+        """Get the IDs of created browser contexts, excluding the default context."""
         return mapping.from_impl(self._run(self._impl.get_browser_contexts()))
 
     def new_tab(self, url: str='', browser_context_id: str | None=None) -> Tab:

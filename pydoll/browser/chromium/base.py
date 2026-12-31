@@ -459,7 +459,7 @@ class Browser(ABC):  # noqa: PLR0904
         return response
 
     async def get_browser_contexts(self) -> list[str]:
-        """Get all browser context IDs including the default context."""
+        """Get the IDs of created browser contexts, excluding the default context."""
         response: GetBrowserContextsResponse = await self._execute_command(
             TargetCommands.get_browser_contexts()
         )
