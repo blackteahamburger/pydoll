@@ -85,7 +85,7 @@ class FindElementsMixin:
         timeout: int = ...,
         find_all: Literal[False] = False,
         raise_exc: Literal[True] = True,
-        **attributes,
+        **attributes: str,
     ) -> WebElement: ...
 
     @overload
@@ -98,22 +98,22 @@ class FindElementsMixin:
         text: str | None = ...,
         timeout: int = ...,
         find_all: Literal[False] = False,
-        raise_exc: Literal[False] = False,
-        **attributes,
+        raise_exc: bool = ...,
+        **attributes: str,
     ) -> WebElement | None: ...
 
     @overload
     async def find(
         self,
-        id: str | None = ...,
-        class_name: str | None = ...,
-        name: str | None = ...,
-        tag_name: str | None = ...,
-        text: str | None = ...,
-        timeout: int = ...,
-        find_all: Literal[True] = True,
+        id: str | None,
+        class_name: str | None,
+        name: str | None,
+        tag_name: str | None,
+        text: str | None,
+        timeout: int,
+        find_all: Literal[True],
         raise_exc: Literal[True] = True,
-        **attributes,
+        **attributes: str,
     ) -> list[WebElement]: ...
 
     @overload
@@ -125,9 +125,39 @@ class FindElementsMixin:
         tag_name: str | None = ...,
         text: str | None = ...,
         timeout: int = ...,
-        find_all: Literal[True] = True,
-        raise_exc: Literal[False] = False,
-        **attributes,
+        *,
+        find_all: Literal[True],
+        raise_exc: Literal[True] = True,
+        **attributes: str,
+    ) -> list[WebElement]: ...
+
+    @overload
+    async def find(
+        self,
+        id: str | None,
+        class_name: str | None,
+        name: str | None,
+        tag_name: str | None,
+        text: str | None,
+        timeout: int,
+        find_all: Literal[True],
+        raise_exc: bool = ...,
+        **attributes: str,
+    ) -> list[WebElement] | None: ...
+
+    @overload
+    async def find(
+        self,
+        id: str | None = ...,
+        class_name: str | None = ...,
+        name: str | None = ...,
+        tag_name: str | None = ...,
+        text: str | None = ...,
+        timeout: int = ...,
+        *,
+        find_all: Literal[True],
+        raise_exc: bool = ...,
+        **attributes: str,
     ) -> list[WebElement] | None: ...
 
     @overload
@@ -141,7 +171,7 @@ class FindElementsMixin:
         timeout: int = ...,
         find_all: bool = ...,
         raise_exc: bool = ...,
-        **attributes,
+        **attributes: str,
     ) -> WebElement | list[WebElement] | None: ...
 
     async def find(
@@ -154,7 +184,7 @@ class FindElementsMixin:
         timeout: int = 0,
         find_all: bool = False,
         raise_exc: bool = True,
-        **attributes: dict[str, str],
+        **attributes: str,
     ) -> WebElement | list[WebElement] | None:
         """
         Find element(s) using combination of common HTML attributes.
@@ -236,15 +266,15 @@ class FindElementsMixin:
         expression: str,
         timeout: int = ...,
         find_all: Literal[False] = False,
-        raise_exc: Literal[False] = False,
+        raise_exc: bool = ...,
     ) -> WebElement | None: ...
 
     @overload
     async def query(
         self,
         expression: str,
-        timeout: int = ...,
-        find_all: Literal[True] = True,
+        timeout: int,
+        find_all: Literal[True],
         raise_exc: Literal[True] = True,
     ) -> list[WebElement]: ...
 
@@ -253,8 +283,28 @@ class FindElementsMixin:
         self,
         expression: str,
         timeout: int = ...,
-        find_all: Literal[True] = True,
-        raise_exc: Literal[False] = False,
+        *,
+        find_all: Literal[True],
+        raise_exc: Literal[True] = True,
+    ) -> list[WebElement]: ...
+
+    @overload
+    async def query(
+        self,
+        expression: str,
+        timeout: int,
+        find_all: Literal[True],
+        raise_exc: bool = ...,
+    ) -> list[WebElement] | None: ...
+
+    @overload
+    async def query(
+        self,
+        expression: str,
+        timeout: int = ...,
+        *,
+        find_all: Literal[True],
+        raise_exc: bool = ...,
     ) -> list[WebElement] | None: ...
 
     @overload
@@ -756,7 +806,7 @@ class FindElementsMixin:
         name: str | None = None,
         tag_name: str | None = None,
         text: str | None = None,
-        **attributes,
+        **attributes: str,
     ) -> tuple[By, str]:
         """
         Determine appropriate selector strategy and value from provided arguments.
