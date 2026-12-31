@@ -7,7 +7,7 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 from urllib.parse import urlparse
 
 from pydoll.browser.tab import Tab
@@ -16,11 +16,8 @@ from pydoll.exceptions import PydollException
 from pydoll.playwright._errors import Error, translate
 from pydoll.playwright._events import (
     DEFAULT_TIMEOUT_MS,
-    Deadline,
     EventContextManager,
     EventEmitter,
-    create_future,
-    schedule,
 )
 from pydoll.playwright._glob import URLMatch
 from pydoll.playwright._network import Route, RouteEntry, RouteHandler, make_entry
@@ -433,7 +430,7 @@ class BrowserContext(EventEmitter):
     async def wait_for_event(
         self,
         event: str,
-        predicate: Callable[[Any], Any] | None = None,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> Any:
         async with self.expect_event(event, predicate=predicate, timeout=timeout) as info:
@@ -443,46 +440,23 @@ class BrowserContext(EventEmitter):
     def expect_event(
         self,
         event: str,
-        predicate: Callable[[Any], Any] | None = None,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
         timeout: float | None = None,
     ) -> EventContextManager[Any]:
-        deadline = Deadline(self._default_timeout_value() if timeout is None else timeout)
-        future = create_future(self._loop)
-
-        def listener(*args: Any) -> None:
-            if future.done():
-                return
-            value = args[0] if args else None
-            if predicate is not None and not predicate(value):
-                return
-            future.set_result(value)
-
-        self.on(event, listener)
-
-        async def guard() -> None:
-            remaining = deadline.remaining_seconds()
-            try:
-                await asyncio.wait_for(
-                    asyncio.shield(future), timeout=remaining
-                ) if remaining is not None else await asyncio.shield(future)
-            except asyncio.TimeoutError:
-                if not future.done():
-                    future.set_exception(deadline.error(f'waiting for event "{event}"'))
-            except Exception:
-                pass
-            finally:
-                self.remove_listener(event, listener)
-
-        schedule(self._loop, guard())
-        return EventContextManager(future)
+        timeout_ms = self._default_timeout_value() if timeout is None else timeout
+        return self._expect_event(self._loop, event, predicate, timeout_ms)
 
     def expect_page(
-        self, predicate: Callable[[Page], bool] | None = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Page], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Page]:
         return self.expect_event('page', predicate=predicate, timeout=timeout)
 
     def expect_console_message(
-        self, predicate: Any = None, timeout: float | None = None
+        self,
+        predicate: Callable[[Any], bool | Awaitable[bool]] | None = None,
+        timeout: float | None = None,
     ) -> EventContextManager[Any]:
         return self.expect_event('console', predicate=predicate, timeout=timeout)
 

@@ -59,6 +59,7 @@ from pydoll.protocol.target.events import TargetEvent
 from pydoll.protocol.target.types import TargetInfo
 import inspect
 import time
+from functools import partial
 from typing import Any, Awaitable, Callable, Coroutine, Generic, TypeAlias, TypeVar
 from pydoll.playwright._errors import TimeoutError
 T = TypeVar('T')
@@ -68,11 +69,11 @@ from pydoll.playwright._events import EventContextManager
 import json
 import shutil
 import tempfile
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 from urllib.parse import urlparse
 from pydoll.browser.tab import Tab
 from pydoll.commands import BrowserCommands, EmulationCommands, PageCommands, RuntimeCommands
-from pydoll.playwright._events import DEFAULT_TIMEOUT_MS, Deadline, EventContextManager, EventEmitter, create_future, schedule
+from pydoll.playwright._events import DEFAULT_TIMEOUT_MS, EventContextManager, EventEmitter
 from pydoll.playwright._glob import URLMatch
 from pydoll.playwright._network import RouteEntry, RouteHandler, make_entry
 from pydoll.protocol.browser.types import DownloadBehavior, PermissionType
@@ -86,10 +87,10 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence, TypeVar
 from urllib.parse import urljoin
 from pydoll.commands import DomCommands, EmulationCommands, PageCommands, RuntimeCommands
 from pydoll.elements.web_element import WebElement
-from pydoll.playwright._events import Deadline, EventContextManager, EventEmitter, create_future, schedule
+from pydoll.playwright._events import Deadline, EventContextManager, EventEmitter
 from pydoll.playwright._glob import URLMatch, URLMatcher
 from pydoll.playwright._navigation import NavigationTracker
-from pydoll.playwright._network import NetworkManager, RouteEntry, RouteHandler, Router, make_entry, wait_for_matching
+from pydoll.playwright._network import NetworkManager, RouteEntry, RouteHandler, Router, make_entry
 from pydoll.playwright._selectors import TextMatch
 from pydoll.protocol.emulation.types import MediaFeature
 from pydoll.protocol.fetch.events import FetchEvent
@@ -123,7 +124,7 @@ from pydoll.protocol.input.types import KeyEventType, KeyModifier, MouseButton, 
 MouseButtonName: TypeAlias = Literal['left', 'right', 'middle']
 import mimetypes
 from json import dumps as json_dumps
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import parse_qs
 from pydoll.commands import NetworkCommands
 from pydoll.protocol.network.types import ErrorReason
@@ -392,16 +393,16 @@ class BrowserContext(SyncBase):
     def unroute_all(self, behavior: str | None=None) -> None:
         self._run(self._impl.unroute_all(behavior=mapping.to_impl(behavior)))
 
-    def wait_for_event(self, event: str, predicate: Callable[[Any], Any] | None=None, timeout: float | None=None) -> Any:
+    def wait_for_event(self, event: str, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> Any:
         return mapping.from_impl(self._run(self._impl.wait_for_event(event=mapping.to_impl(event), predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout))))
 
-    def expect_event(self, event: str, predicate: Callable[[Any], Any] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
+    def expect_event(self, event: str, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
         return mapping.from_impl(self._impl.expect_event(event=mapping.to_impl(event), predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
     def expect_page(self, predicate: Callable[[Page], bool] | None=None, timeout: float | None=None) -> EventContextManager[Page]:
         return mapping.from_impl(self._impl.expect_page(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_console_message(self, predicate: Any=None, timeout: float | None=None) -> EventContextManager[Any]:
+    def expect_console_message(self, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
         return mapping.from_impl(self._impl.expect_console_message(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
     def close(self, reason: str | None=None) -> None:
@@ -503,10 +504,10 @@ class Page(SyncBase):
     def once(self, event: str, listener: Callable[..., Any]) -> None:
         self._impl.once(event=mapping.to_impl(event), listener=mapping.wrap_handler(listener))
 
-    def wait_for_event(self, event: str, predicate: Callable[[Any], Any] | None=None, timeout: float | None=None) -> Any:
+    def wait_for_event(self, event: str, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> Any:
         return mapping.from_impl(self._run(self._impl.wait_for_event(event=mapping.to_impl(event), predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout))))
 
-    def expect_event(self, event: str, predicate: Callable[[Any], Any] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
+    def expect_event(self, event: str, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
         return mapping.from_impl(self._impl.expect_event(event=mapping.to_impl(event), predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
     def expect_console_message(self, predicate: Callable[[ConsoleMessage], bool] | None=None, timeout: float | None=None) -> EventContextManager[ConsoleMessage]:
@@ -521,19 +522,19 @@ class Page(SyncBase):
     def expect_popup(self, predicate: Callable[[Page], bool] | None=None, timeout: float | None=None) -> EventContextManager[Page]:
         return mapping.from_impl(self._impl.expect_popup(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_worker(self, predicate: Any=None, timeout: float | None=None) -> EventContextManager[Any]:
+    def expect_worker(self, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
         return mapping.from_impl(self._impl.expect_worker(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_websocket(self, predicate: Any=None, timeout: float | None=None) -> EventContextManager[Any]:
+    def expect_websocket(self, predicate: Callable[[Any], bool] | None=None, timeout: float | None=None) -> EventContextManager[Any]:
         return mapping.from_impl(self._impl.expect_websocket(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_request(self, url_or_predicate: URLMatch | Callable[[Request], Any], timeout: float | None=None) -> EventContextManager[Request]:
+    def expect_request(self, url_or_predicate: str | re.Pattern[str] | Callable[[Request], bool], timeout: float | None=None) -> EventContextManager[Request]:
         return mapping.from_impl(self._impl.expect_request(url_or_predicate=mapping.wrap_predicate(url_or_predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_request_finished(self, predicate: Callable[[Request], Any] | None=None, timeout: float | None=None) -> EventContextManager[Request]:
+    def expect_request_finished(self, predicate: Callable[[Request], bool] | None=None, timeout: float | None=None) -> EventContextManager[Request]:
         return mapping.from_impl(self._impl.expect_request_finished(predicate=mapping.wrap_predicate(predicate), timeout=mapping.to_impl(timeout)))
 
-    def expect_response(self, url_or_predicate: URLMatch | Callable[[Response], Any], timeout: float | None=None) -> EventContextManager[Response]:
+    def expect_response(self, url_or_predicate: str | re.Pattern[str] | Callable[[Response], bool], timeout: float | None=None) -> EventContextManager[Response]:
         return mapping.from_impl(self._impl.expect_response(url_or_predicate=mapping.wrap_predicate(url_or_predicate), timeout=mapping.to_impl(timeout)))
 
     def expect_navigation(self, url: URLMatch | None=None, wait_until: str | None=None, timeout: float | None=None) -> EventContextManager[Response | None]:

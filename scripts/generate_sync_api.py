@@ -340,7 +340,9 @@ def _annotation_text(node: ast.expr) -> str:
 
 
 def _signature_text(node: ast.FunctionDef | ast.AsyncFunctionDef, naming: Naming) -> str:
-    return naming.rewrite(ast.unparse(node.args))
+    # Predicates in the sync API must decide inline on the loop thread.
+    signature = naming.rewrite(ast.unparse(node.args))
+    return signature.replace('bool | Awaitable[bool]', 'bool')
 
 
 def _call_args(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
