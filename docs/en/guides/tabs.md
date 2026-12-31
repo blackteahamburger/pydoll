@@ -208,6 +208,12 @@ Automation drives background tabs fine, but some pages only run timers or animat
 
 Use `reason = await tab.wait_disconnected()` to observe the current connection. It returns a `WebSocketConnectionClosed` exception that you can raise or inspect. With no live connection it returns immediately. A reconnect starts a new connection and requires a new wait. Cancelling a wait leaves the connection open. The sync form is `reason = tab.wait_disconnected()`.
 
+## Release a tab without closing its page
+
+Call `await tab.detach()` (sync: `tab.detach()`) after the user closes a page or when you want to leave the page open. This drops the handle, its callbacks and its socket without sending a page command. Concurrent calls share the same cleanup. A cancelled caller waits for cleanup before cancellation propagates.
+
+The old handle cannot reconnect. If the page is still open, `await browser.get_opened_tabs()` can return a new handle for it. Detaching the old handle again leaves the new one alone. To close the page itself, use `await tab.close()` on an attached handle.
+
 ## What's next
 
 - [Browser contexts](browser-contexts.md): give tabs isolated cookies and sessions.

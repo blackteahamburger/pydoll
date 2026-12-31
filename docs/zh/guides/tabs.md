@@ -208,6 +208,12 @@
 
 使用 `reason = await tab.wait_disconnected()` 等待当前连接断开。返回的 `WebSocketConnectionClosed` 异常可用于检查原因或直接抛出。没有活动连接时会立即返回。重连后需要重新等待。取消等待不会关闭连接。同步形式为 `reason = tab.wait_disconnected()`。
 
+## 释放标签页对象并保留页面
+
+用户手动关闭页面后，或者需要保留浏览器中的页面时，调用 `await tab.detach()`（同步形式为 `tab.detach()`）。它会解除注册、移除回调并关闭连接，不向页面发送命令。并发调用只执行一次清理。即使调用方被取消，清理也会先完成。
+
+原对象无法重新连接。如果页面仍然存在，可以通过 `await browser.get_opened_tabs()` 取得新对象。再次释放原对象不会影响新对象。需要关闭页面时，对仍关联页面的对象调用 `await tab.close()`。
+
 ## 下一步
 
 - [浏览器上下文](browser-contexts.md)：给标签页隔离的 cookies 和会话。

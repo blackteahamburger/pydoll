@@ -209,6 +209,15 @@ async def test_execute_script_wraps_top_level_return(fake_conn, fake_tab):
 
 
 @pytest.mark.asyncio
+async def test_detach_unregistered_tab_with_only_a_socket_address(fake_conn):
+    tab = Tab(Chrome(), ws_address='ws://unused.invalid/page', connection_handler=fake_conn)
+    listener = await tab.on('event', lambda _: None)
+    await tab.detach()
+    assert not await tab.remove_callback(listener)
+    assert not fake_conn.commands
+
+
+@pytest.mark.asyncio
 async def test_close_sends_command_and_removes_from_registry(fake_conn, fake_tab):
     fake_tab._browser._tabs_opened['fake-tab'] = fake_tab
     await fake_tab.close()

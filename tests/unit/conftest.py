@@ -41,6 +41,7 @@ class FakeConnection:
         self._callbacks: dict[int, dict] = {}
         self._callback_id = 0
         self._command_id = 0
+        self._detach_task: asyncio.Task[None] | None = None
 
     def set_response(self, method: str, result: dict) -> None:
         """Configure the result payload returned for a command method."""
@@ -69,6 +70,7 @@ class FakeConnection:
 
     async def execute_command(self, command: dict, timeout: int = 60) -> dict:
         """Record the command and return its configured (or empty) response."""
+        self._check_attached()
         self._command_id += 1
         command['id'] = self._command_id
         self.commands.append(command)
@@ -109,7 +111,16 @@ class FakeConnection:
         self._callbacks.clear()
 
     def _is_connection_healthy(self) -> bool:
-        return True
+        return self._detach_task is None
+
+    def _check_attached(self) -> None:
+        if self._detach_task is not None:
+            raise WebSocketConnectionClosed('The tab has been detached')
+
+    def _begin_detach(self) -> asyncio.Task[None]:
+        if self._detach_task is None:
+            self._detach_task = asyncio.create_task(self.close())
+        return self._detach_task
 
     async def ping(self, timeout: float = 5) -> bool:
         """A fake connection is always responsive."""

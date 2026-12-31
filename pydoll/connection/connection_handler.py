@@ -87,6 +87,7 @@ class ConnectionHandler:
         self._command_manager = CommandsManager()
         self._events_handler = EventsManager()
         self._receive_task: asyncio.Task[WebSocketConnectionClosed] | None = None
+        self._detach_task: asyncio.Task[None] | None = None
         self._connection_lock = asyncio.Lock()
         self._crash_manager = TargetCrashManager()
         self._domains_manager = DomainsManager()
@@ -247,6 +248,7 @@ class ConnectionHandler:
             raise
 
     def _current_connection(self) -> ClientConnection:
+        self._check_attached()
         if self._ws_connection is None:
             raise WebSocketConnectionClosed()
         return self._ws_connection
@@ -518,6 +520,7 @@ class ConnectionHandler:
         Note:
             Corresponding CDP domain must be enabled before events fire.
         """
+        self._check_attached()
         callback_id = self._events_handler.register_callback(event_name, callback, temporary)
         logger.debug(
             'Registered callback: id=%s, event=%s, temporary=%s', callback_id, event_name, temporary
@@ -534,6 +537,19 @@ class ConnectionHandler:
         """Remove all registered event callbacks."""
         logger.debug('Clearing all callbacks')
         self._events_handler.clear_callbacks()
+
+    def _begin_detach(self) -> asyncio.Task[None]:
+        """Retire this tab's connection permanently, sharing cleanup across callers."""
+        if self._detach_task is None:
+            # A listener can release its own tab. Detach it before handing
+            # cleanup to another task so closing the socket cannot cancel it.
+            self._events_handler.detach_current_worker()
+            self._detach_task = asyncio.create_task(self.close())
+        return self._detach_task
+
+    def _check_attached(self) -> None:
+        if self._detach_task is not None:
+            raise WebSocketConnectionClosed('The tab has been detached')
 
     async def close(self):
         """Close WebSocket connection and release resources.
@@ -557,11 +573,14 @@ class ConnectionHandler:
         oversized frame or a malformed event killed the loop) is NOT healthy:
         nothing would deliver responses, so commands would silently time out.
         """
+        socket = self._ws_connection
+        reader = self._receive_task
         return (
-            self._ws_connection is not None
-            and self._ws_connection.state is State.OPEN
-            and self._receive_task is not None
-            and not self._receive_task.done()
+            self._detach_task is None
+            and socket is not None
+            and socket.state is State.OPEN
+            and reader is not None
+            and not reader.done()
         )
 
     async def _ensure_active_connection(self):
@@ -572,6 +591,7 @@ class ConnectionHandler:
         ):
             return
         async with self._connection_lock:
+            self._check_attached()
             if not self._is_connection_healthy():
                 logger.debug('No healthy WebSocket connection; establishing new one')
                 await self._establish_new_connection()
@@ -581,6 +601,7 @@ class ConnectionHandler:
     async def _establish_new_connection(self):
         await self._teardown_connection()
         ws_address = await self._resolve_ws_address()
+        self._check_attached()
         logger.info('Connecting to %s', ws_address)
         try:
             self._ws_connection = await self._ws_connector(
@@ -592,6 +613,9 @@ class ConnectionHandler:
             address = self._without_credentials(ws_address)
             logger.warning('Could not connect to %s: %s', address, exc)
             raise ConnectionFailed(f'Could not connect to {address}: {exc}') from exc
+        # Detach can start while a lazy connection is being established.
+        # close() takes the same lock and will release the new socket.
+        self._check_attached()
         self._events_handler.start()
         self._receive_task = asyncio.create_task(self._receive_events())
         logger.debug('WebSocket connection established')

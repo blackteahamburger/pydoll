@@ -1119,6 +1119,16 @@ class Tab(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.wait_disconnected()))
 
+    def detach(self) -> None:
+        """Release this Tab and its callbacks without closing the browser page.
+
+        Safe to repeat, including after the target disappeared. No command
+        is sent to the target. Further commands on this handle raise
+        WebSocketConnectionClosed. If the page is still open, obtain a new
+        handle with browser.get_opened_tabs().
+        """
+        self._run(self._impl.detach())
+
     def close(self):
         """
         Close this browser tab.

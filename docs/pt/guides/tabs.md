@@ -208,6 +208,12 @@ A automação controla abas em segundo plano sem problema, mas algumas páginas 
 
 Use `reason = await tab.wait_disconnected()` para aguardar o encerramento da conexão atual. O método devolve uma exceção `WebSocketConnectionClosed` que você pode examinar ou lançar. Sem uma conexão ativa, o retorno é imediato. Uma reconexão exige uma nova espera. Cancelar a espera mantém a conexão aberta. Na API síncrona, use `reason = tab.wait_disconnected()`.
 
+## Liberar a aba sem fechar a página
+
+Use `await tab.detach()` (na API síncrona, `tab.detach()`) quando o usuário já fechou a página ou quando quiser mantê-la aberta. A operação remove o registro e os callbacks e fecha o socket sem enviar comandos à página. Chamadas simultâneas compartilham a mesma limpeza. O cancelamento só se propaga depois que a limpeza termina.
+
+O objeto antigo não pode se reconectar. Se a página ainda estiver aberta, `await browser.get_opened_tabs()` permite obter um novo objeto. Repetir a operação no objeto antigo preserva o novo. Para fechar a própria página, use `await tab.close()` com um objeto ainda associado à página.
+
 ## Próximos passos
 
 - [Contextos do navegador](browser-contexts.md): dê às abas cookies e sessões isolados.

@@ -288,6 +288,81 @@ async def test_wait_disconnected_does_not_open_a_connection(cdp_server, fake_tab
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('connected', [False, True])
+async def test_detach_never_reconnects_or_sends_page_close(cdp_server, fake_tab, connected):
+    listener = await fake_tab.on(PageEvent.LOAD_EVENT_FIRED, lambda _: None)
+    if connected:
+        await fake_tab.enable_page_events()
+        await cdp_server.drop_connections()
+        await asyncio.wait_for(fake_tab.wait_disconnected(), 2)
+    await fake_tab.detach()
+    assert not fake_tab.is_connected
+    assert not fake_tab.page_events_enabled
+    assert not await fake_tab.remove_callback(listener)
+    for operation in (fake_tab.close(), fake_tab.title(), fake_tab.on('event', lambda _: None)):
+        with pytest.raises(WebSocketConnectionClosed, match='detached'):
+            await operation
+    assert cdp_server.total_connections == int(connected)
+    assert not cdp_server.commands_for(PageMethod.CLOSE)
+
+
+@pytest.mark.asyncio
+async def test_detach_fails_commands_and_releases_observers(cdp_server, fake_tab):
+    cdp_server.hang(RuntimeMethod.EVALUATE)
+    pending = asyncio.create_task(fake_tab.title())
+    await _wait_until(lambda: cdp_server.commands_for(RuntimeMethod.EVALUATE))
+    observer = asyncio.create_task(fake_tab.wait_disconnected())
+    await asyncio.gather(fake_tab.detach(), fake_tab.detach())
+    with pytest.raises(WebSocketConnectionClosed):
+        await asyncio.wait_for(pending, 2)
+    assert isinstance(await asyncio.wait_for(observer, 2), WebSocketConnectionClosed)
+    await _wait_until(lambda: cdp_server.active_connections == 0)
+    assert cdp_server.total_connections == 1
+
+
+@pytest.mark.asyncio
+async def test_detach_from_an_ordered_listener_does_not_cancel_it(cdp_server, fake_tab):
+    finished = asyncio.Event()
+
+    async def release(event):
+        await fake_tab.detach()
+        finished.set()
+
+    await fake_tab.enable_page_events()
+    await fake_tab._connection_handler.register_callback(PageEvent.LOAD_EVENT_FIRED, release)
+    await cdp_server.push_event(PageEvent.LOAD_EVENT_FIRED)
+    await asyncio.wait_for(finished.wait(), 2)
+    assert not fake_tab.is_connected
+
+
+@pytest.mark.asyncio
+async def test_detach_during_a_handshake_releases_the_late_socket(
+    cdp_server, fake_tab, monkeypatch
+):
+    connection = fake_tab._connection_handler
+    connect = connection._ws_connector
+    ready, resume = asyncio.Event(), asyncio.Event()
+
+    async def slow_connect(*args, **kwargs):
+        socket = await connect(*args, **kwargs)
+        ready.set()
+        await resume.wait()
+        return socket
+
+    monkeypatch.setattr(connection, '_ws_connector', slow_connect)
+    sending = asyncio.create_task(fake_tab.title())
+    await asyncio.wait_for(ready.wait(), 2)
+    release = asyncio.create_task(fake_tab.detach())
+    await asyncio.sleep(0)
+    resume.set()
+    await asyncio.wait_for(release, 2)
+    with pytest.raises(WebSocketConnectionClosed):
+        await sending
+    await _wait_until(lambda: cdp_server.active_connections == 0)
+    assert not cdp_server.received_commands
+
+
+@pytest.mark.asyncio
 async def test_wait_disconnected_tracks_only_the_current_socket(cdp_server, fake_tab):
     await fake_tab.enable_page_events()
     assert fake_tab.is_connected

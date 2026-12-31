@@ -15,6 +15,7 @@ import pytest
 from pydoll.browser.chromium import Chrome
 from pydoll.browser.tab import Tab
 from pydoll.commands import TargetCommands
+from pydoll.exceptions import WebSocketConnectionClosed
 from pydoll.protocol.network.events import NetworkEvent
 from pydoll.protocol.page.events import PageEvent
 from pydoll.utils import get_browser_ws_address
@@ -169,6 +170,45 @@ def _created_context_tabs(browser) -> set[str]:
         for target_id, tab in browser._tabs_opened.items()
         if tab.browser_context_id is not None
     }
+
+
+@pytest.mark.asyncio
+async def test_detach_keeps_the_page_and_preserves_its_next_owner(browser, tab):
+    await tab.go_to('data:text/html,<title>still open</title>')
+    listener = await tab.on(PageEvent.LOAD_EVENT_FIRED, lambda _: None)
+    assert tab.browser is browser
+    await tab.detach()
+    assert not tab.is_connected
+    assert not await tab.remove_callback(listener)
+    replacement = next(t for t in await browser.get_opened_tabs() if t.target_id == tab.target_id)
+    assert replacement is not tab
+    assert replacement.browser_context_id == tab.browser_context_id
+    await tab.detach()
+    with pytest.raises(WebSocketConnectionClosed):
+        await tab.close()
+    assert replacement in await browser.get_opened_tabs()
+    assert await replacement.title() == 'still open'
+
+
+@pytest.mark.asyncio
+async def test_detach_discards_only_the_supplied_handle(browser, tab):
+    other = Tab(browser, **browser._get_tab_kwargs(tab.target_id))
+    await tab.enable_network_events()
+    await other.enable_page_events()
+    await other.detach()
+    assert not other.is_connected
+    assert tab.is_connected
+    assert tab in await browser.get_opened_tabs()
+
+
+@pytest.mark.asyncio
+async def test_detach_after_the_target_disappears_uses_no_page_command(browser, tab, caplog):
+    await tab.enable_page_events()
+    await browser.execute_command(TargetCommands.close_target(tab.target_id))
+    await asyncio.wait_for(tab.wait_disconnected(), 5)
+    await tab.detach()
+    assert tab.target_id not in browser._tabs_opened
+    assert 'Could not connect to' not in caplog.text
 
 
 @pytest.mark.asyncio

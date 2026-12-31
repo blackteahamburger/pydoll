@@ -325,6 +325,39 @@ async def test_delayed_response_does_not_register_a_tab_after_close(
 
 
 @pytest.mark.asyncio
+async def test_concurrent_detach_finishes_once_even_if_one_waiter_is_cancelled(browser, monkeypatch):
+    tab = Tab(browser, target_id='old')
+    browser._tabs_opened['old'] = tab
+    closing = asyncio.Event()
+    resume = asyncio.Event()
+    closed = []
+
+    async def close():
+        closing.set()
+        await resume.wait()
+        closed.append(tab)
+
+    monkeypatch.setattr(tab._connection_handler, 'close', close)
+    first = asyncio.create_task(tab.detach())
+    await asyncio.wait_for(closing.wait(), 1)
+    assert 'old' not in browser._tabs_opened
+    replacement = Tab(browser, target_id='old')
+    browser._tabs_opened['old'] = replacement
+    second = asyncio.create_task(tab.detach())
+    first.cancel()
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+    assert not first.done() and not second.done()
+    resume.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+    assert closed == [tab]
+    assert browser._tabs_opened == {'old': replacement}
+
+
+@pytest.mark.asyncio
 async def test_cancellation_during_failed_setup_waits_for_connection_close(
     browser, fake_conn, monkeypatch
 ):

@@ -190,12 +190,7 @@ class Tab(FindElementsMixin):
         self._page_load_state: PageLoadState | None = None
         self._event_domain_lock = asyncio.Lock()
         self._event_domain_users: dict[str, int] = {}
-        self._page_events_enabled = False
-        self._network_events_enabled = False
-        self._fetch_events_enabled = False
-        self._dom_events_enabled = False
-        self._runtime_events_enabled = False
-        self._intercept_file_chooser_dialog_enabled = False
+        self._reset_event_flags()
         self._fingerprint_applier: FingerprintApplier | None = None
         self._request: Request | None = None
         self._scroll: ScrollAPI | None = None
@@ -209,6 +204,14 @@ class Tab(FindElementsMixin):
             self._browser_context_id,
             self._connection_port,
         )
+
+    def _reset_event_flags(self) -> None:
+        self._page_events_enabled = False
+        self._network_events_enabled = False
+        self._fetch_events_enabled = False
+        self._dom_events_enabled = False
+        self._runtime_events_enabled = False
+        self._intercept_file_chooser_dialog_enabled = False
 
     @property
     def target_id(self) -> str | None:
@@ -552,6 +555,22 @@ class Tab(FindElementsMixin):
         """
         return await self._connection_handler.wait_disconnected()
 
+    async def detach(self) -> None:
+        """Release this Tab and its callbacks without closing the browser page.
+
+        Safe to repeat, including after the target disappeared. No command
+        is sent to the target. Further commands on this handle raise
+        WebSocketConnectionClosed. If the page is still open, obtain a new
+        handle with browser.get_opened_tabs().
+        """
+        tabs = self._browser._tabs_opened
+        if self._target_id and tabs.get(self._target_id) is self:
+            del tabs[self._target_id]
+        try:
+            await self._browser._finish_cleanup(self._connection_handler._begin_detach())
+        finally:
+            self._reset_event_flags()
+
     async def close(self):
         """
         Close this browser tab.
@@ -564,11 +583,12 @@ class Tab(FindElementsMixin):
             target is dropped and closed with it.
         """
         logger.info('Closing tab: target_id=%s', self._target_id)
+        self._connection_handler._check_attached()
         registered = self._browser._tabs_opened.get(self._target_id) if self._target_id else None
         try:
             result = await self._execute_command(PageCommands.close())
         finally:
-            if self._target_id:
+            if self._target_id and self._browser._tabs_opened.get(self._target_id) is registered:
                 await self._browser._forget_tab(self._target_id)
             if registered is not self:
                 await self._connection_handler.close()

@@ -42,6 +42,18 @@ def test_wait_disconnected_returns_the_reason_after_shutdown(options):
 
 
 class TestPydollSync:
+    def test_detach_releases_only_this_handle(self, options):
+        with Chrome(options=options) as browser:
+            tab = browser.start()
+            tab.go_to('data:text/html,<title>retained</title>')
+            tab.detach()
+            assert not tab.is_connected
+            with pytest.raises(WebSocketConnectionClosed):
+                tab.title()
+            replacement = next(t for t in browser.get_opened_tabs() if t.target_id == tab.target_id)
+            assert replacement.browser is browser
+            assert replacement.title() == 'retained'
+
     def test_browse_find_and_read(self, options):
         with Chrome(options=options) as browser:
             tab = browser.start()
