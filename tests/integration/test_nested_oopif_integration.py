@@ -7,10 +7,7 @@ handler when resolving nested iframes inside OOPIFs.
 """
 
 import asyncio
-import http.server
 import socket
-import threading
-from pathlib import Path
 
 import pytest
 from _waits import wait_for_element_text, wait_for_js_value
@@ -21,27 +18,6 @@ from pydoll.commands import PageCommands, RuntimeCommands, TargetCommands
 from pydoll.protocol.inspector.events import InspectorEvent
 from pydoll.protocol.target.events import TargetEvent
 from pydoll.utils import get_browser_ws_address
-
-PAGES_DIR = Path(__file__).parent / 'pages' / 'oopif'
-
-
-class _SilentHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-
-def _wait_for_server(host: str, port: int, timeout: float = 5.0) -> None:
-    """Block until the server at host:port accepts a TCP connection."""
-    import time
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return
-        except OSError:
-            time.sleep(0.05)
-    raise RuntimeError(f'Server {host}:{port} not ready within {timeout}s')
 
 
 def _cross_site_main_url(port_a: int, port_b: int) -> str:
@@ -62,34 +38,6 @@ def _cross_site_main_url(port_a: int, port_b: int) -> str:
     except OSError:
         pytest.skip('localhost is not reachable on the IPv4 loopback server')
     return f'http://localhost:{port_a}/oopif_main.html?port={port_b}'
-
-
-@pytest.fixture(scope='module')
-def cross_origin_servers():
-    """Two HTTP servers on different ports -> different origins -> OOPIF."""
-
-    def _handler():
-        class H(_SilentHandler):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, directory=str(PAGES_DIR), **kw)
-
-        return H
-
-    srv_a = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _handler())
-    srv_b = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _handler())
-    port_a = srv_a.server_address[1]
-    port_b = srv_b.server_address[1]
-
-    for srv in (srv_a, srv_b):
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-
-    _wait_for_server('127.0.0.1', port_a)
-    _wait_for_server('127.0.0.1', port_b)
-
-    yield port_a, port_b
-
-    srv_a.shutdown()
-    srv_b.shutdown()
 
 
 async def _evaluate_in_frame(element, expression: str):

@@ -11,16 +11,10 @@ navigator.userAgentData require a secure context.
 """
 
 import asyncio
-import http.server
-import socket
-import threading
-from pathlib import Path
 
 import pytest
 
 from pydoll.browser.chromium import Chrome
-
-PAGES_DIR = Path(__file__).parent / 'pages' / 'worker_ua'
 
 SPOOFED_UA = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -28,41 +22,9 @@ SPOOFED_UA = (
 )
 
 
-class _SilentHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-
-def _wait_for_server(host: str, port: int, timeout: float = 5.0) -> None:
-    """Block until the server at host:port accepts a TCP connection."""
-    import time
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return
-        except OSError:
-            time.sleep(0.05)
-    raise RuntimeError(f'Server {host}:{port} not ready within {timeout}s')
-
-
 @pytest.fixture(scope='module')
-def worker_server():
-    """Serve the worker test pages over loopback (a secure context)."""
-
-    class _Handler(_SilentHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(PAGES_DIR), **kwargs)
-
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
-    port = server.server_address[1]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    _wait_for_server('127.0.0.1', port)
-
-    yield port
-
-    server.shutdown()
+def worker_server(serve_pages):
+    return serve_pages('worker_ua')
 
 
 async def _wait_for_worker_result(tab, expression: str, timeout: float = 15.0) -> dict:

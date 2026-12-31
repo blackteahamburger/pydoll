@@ -14,17 +14,12 @@ secure context.
 
 import asyncio
 import http.server
-import socket
-import threading
-from pathlib import Path
 
 import pytest
 
 from pydoll.browser.chromium import Chrome
 from pydoll.browser.options import ChromiumOptions
 from pydoll.utils.user_agent_parser import UserAgentParser
-
-PAGES_DIR = Path(__file__).parent / 'pages' / 'fingerprint_native'
 
 UA = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -69,35 +64,9 @@ class _SilentHandler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
 
-def _wait_for_server(host: str, port: int, timeout: float = 5.0) -> None:
-    import time
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return
-        except OSError:
-            time.sleep(0.05)
-    raise RuntimeError(f'Server {host}:{port} not ready within {timeout}s')
-
-
 @pytest.fixture(scope='module')
-def native_server():
-    """Serve the probe page and its workers over loopback (a secure context)."""
-
-    class _Handler(_SilentHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(PAGES_DIR), **kwargs)
-
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
-    port = server.server_address[1]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    _wait_for_server('127.0.0.1', port)
-
-    yield port
-
-    server.shutdown()
+def native_server(serve_pages):
+    return serve_pages('fingerprint_native', _SilentHandler)
 
 
 async def _wait_for_global(tab, expression: str, timeout: float = 15.0) -> dict:

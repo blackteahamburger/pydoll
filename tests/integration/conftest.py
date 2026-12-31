@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import json
+import threading
+from contextlib import ExitStack
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import pytest
 import pytest_asyncio
 import websockets
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -12,6 +18,37 @@ from pydoll.browser.chromium import Chrome
 from pydoll.browser.tab import Tab
 from pydoll.connection import ConnectionHandler
 from tests.browser_options import ci_options
+
+
+class _SilentHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope='module')
+def serve_pages():
+    """Serve fixture directories until the module is done, including setup failures."""
+    with ExitStack() as stack:
+
+        def start(directory: str, handler: type[SimpleHTTPRequestHandler] = _SilentHandler) -> int:
+            path = Path(__file__).parent / 'pages' / directory
+            # The constructor binds and listens before returning the port.
+            server = stack.enter_context(
+                ThreadingHTTPServer(('127.0.0.1', 0), partial(handler, directory=str(path)))
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            stack.callback(thread.join)
+            stack.callback(server.shutdown)
+            return server.server_port
+
+        yield start
+
+
+@pytest.fixture(scope='module')
+def cross_origin_servers(serve_pages):
+    """Serve the main frame and its child on separate loopback ports."""
+    return serve_pages('oopif'), serve_pages('oopif')
 
 
 class FakeCDPServer:
@@ -114,10 +151,6 @@ class FakeCDPServer:
     async def drop_connections(self, code: int = 1000) -> None:
         for connection in list(self._connections):
             await connection.close(code=code)
-
-    def freeze(self) -> None:
-        for connection in self._connections:
-            connection.transport.pause_reading()
 
     def freeze(self) -> None:
         """Stop reading from every client, like a peer whose process is stopped.

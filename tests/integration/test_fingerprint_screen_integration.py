@@ -10,19 +10,14 @@ Same-host, different-port is same-site and would keep the iframe in-process.
 """
 
 import asyncio
-import http.server
 import json
 import socket
 import sys
-import threading
-from pathlib import Path
 
 import pytest
 
 from pydoll.browser.chromium import Chrome
 from pydoll.commands.emulation_commands import EmulationCommands
-
-PAGES_DIR = Path(__file__).parent / 'pages' / 'oopif'
 
 # A macOS desktop screen: 1440x900 CSS, Retina (dpr 2), 25px menu bar.
 MAC_SCREEN = {
@@ -39,24 +34,6 @@ MAC_SCREEN = {
 MOBILE_SCREEN = {'width': 384, 'height': 832, 'color_depth': 24, 'device_pixel_ratio': 3.75}
 
 
-class _SilentHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-
-def _wait_for_server(host: str, port: int, timeout: float = 5.0) -> None:
-    import time
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return
-        except OSError:
-            time.sleep(0.05)
-    raise RuntimeError(f'Server {host}:{port} not ready within {timeout}s')
-
-
 def _cross_site_main_url(port_a: int, port_b: int) -> str:
     """Main page on ``localhost`` embedding an iframe on ``127.0.0.1``.
 
@@ -70,30 +47,6 @@ def _cross_site_main_url(port_a: int, port_b: int) -> str:
     except OSError:
         pytest.skip('localhost is not reachable on the IPv4 loopback server')
     return f'http://localhost:{port_a}/screen_main.html?port={port_b}'
-
-
-@pytest.fixture(scope='module')
-def cross_origin_servers():
-    """Two HTTP servers on different ports -> different origins -> OOPIF."""
-
-    def _handler():
-        class H(_SilentHandler):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, directory=str(PAGES_DIR), **kw)
-
-        return H
-
-    srv_a = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _handler())
-    srv_b = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _handler())
-    port_a = srv_a.server_address[1]
-    port_b = srv_b.server_address[1]
-    for srv in (srv_a, srv_b):
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-    _wait_for_server('127.0.0.1', port_a)
-    _wait_for_server('127.0.0.1', port_b)
-    yield port_a, port_b
-    srv_a.shutdown()
-    srv_b.shutdown()
 
 
 async def _wait_for_oopif_target(browser, timeout: float = 10.0):
