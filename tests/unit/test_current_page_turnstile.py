@@ -164,6 +164,13 @@ async def test_empty_selector_is_invalid_before_any_side_effect(fake_tab, fake_c
     assert not fake_conn._callbacks
 
 
+async def test_a_document_without_a_node_id_cannot_be_queried(fake_tab, fake_conn):
+    fake_conn.set_response('DOM.getDocument', {'root': {}})
+    with pytest.raises(WaitTimeout):
+        await fake_tab.click_cloudflare_turnstile(0, widget_selector='#selected')
+    assert not fake_conn.commands_for('DOM.querySelectorAll')
+
+
 @pytest.mark.parametrize('node_ids', [[], [1, 2]])
 async def test_missing_or_ambiguous_container_never_falls_back(fake_tab, fake_conn, node_ids):
     fake_conn.set_response('DOM.getDocument', {'root': {'nodeId': 15}})

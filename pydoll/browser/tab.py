@@ -2396,7 +2396,9 @@ class Tab(FindElementsMixin):
         document: GetDocumentResponse = await self._execute_command(
             DomCommands.get_document(depth=0)
         )
-        root_id = document['result']['root']['nodeId']
+        root_id = document['result']['root'].get('nodeId')
+        if root_id is None:
+            return None
         try:
             matches: QuerySelectorAllResponse = await self._execute_command(
                 DomCommands.query_selector_all(root_id, selector)
