@@ -1927,38 +1927,41 @@ class Tab(FindElementsMixin):
         self,
         time_to_wait_captcha: float = 5,
     ) -> AsyncGenerator[None, None]:
-        """
-        Handle the Cloudflare Turnstile widget if it appears while the block runs.
+        """Handle the first page load in the block and finish all work before exit.
 
         Args:
-            time_to_wait_captcha: Timeout for captcha detection (default 5s).
+            time_to_wait_captcha: Seconds to allow for the interaction. On normal
+                exit, wait at most this long even if no page load ever arrives.
         """
-        captcha_processed = asyncio.Event()
+        handler: asyncio.Task[None] | None = None
+        finished = asyncio.Event()
 
-        async def handle_turnstile(_: dict):
-            try:
-                await self._handle_cloudflare_turnstile(
-                    _,
-                    time_to_wait_captcha=time_to_wait_captcha,
+        def on_load(event: dict) -> None:
+            nonlocal handler
+            if handler is None:
+                handler = asyncio.create_task(
+                    self._handle_cloudflare_turnstile(
+                        event, time_to_wait_captcha=time_to_wait_captcha
+                    )
                 )
+                handler.add_done_callback(lambda _: finished.set())
+
+        async with contextlib.AsyncExitStack() as stack:
+            if not self.page_events_enabled:
+                await self.enable_page_events()
+                stack.push_async_callback(self.disable_page_events)
+            callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, on_load)
+            stack.push_async_callback(self.remove_callback, callback_id)
+            try:
+                yield
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(finished.wait(), timeout=time_to_wait_captcha)
+                if handler is not None and handler.done():
+                    handler.result()
             finally:
-                captcha_processed.set()
-
-        _before_page_events_enabled = self.page_events_enabled
-
-        if not _before_page_events_enabled:
-            await self.enable_page_events()
-
-        logger.info('Handling Cloudflare Turnstile if present')
-        callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, handle_turnstile)
-
-        try:
-            yield
-            await captcha_processed.wait()
-        finally:
-            await self._connection_handler.remove_callback(callback_id)
-            if not _before_page_events_enabled:
-                await self.disable_page_events()
+                if handler is not None:
+                    handler.cancel()
+                    await asyncio.gather(handler, return_exceptions=True)
 
     @asynccontextmanager
     async def expect_download(
