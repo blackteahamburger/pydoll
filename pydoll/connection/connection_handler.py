@@ -200,7 +200,7 @@ class ConnectionHandler:
         await self._prepare_to_send((command,))
         return await self._send_command(command, timeout)
 
-    async def _prepare_to_send(self, commands: Sequence[Command]) -> None:
+    async def _prepare_to_send(self, commands: Sequence[Command[Any, Any]]) -> None:
         for command in commands:
             self._crash_manager.check(command)
         await self._ensure_active_connection()
@@ -315,7 +315,7 @@ class ConnectionHandler:
             self._forget_command(command, future)
             raise
 
-    async def _restore_enabled_domains(self) -> list[asyncio.Future]:
+    async def _restore_enabled_domains(self) -> list[asyncio.Future[str]]:
         """Send again, on the current session, the enables of the domains it lacks.
 
         The enables are all sent before any answer is awaited, and the
@@ -345,7 +345,7 @@ class ConnectionHandler:
             answers.append(future)
         return answers
 
-    async def _wait_for_restored_domains(self, answers: list[asyncio.Future]) -> None:
+    async def _wait_for_restored_domains(self, answers: list[asyncio.Future[str]]) -> None:
         if not answers:
             return
         _, unanswered = await asyncio.wait(answers, timeout=self._RESTORE_ANSWER_TIMEOUT)
@@ -357,7 +357,7 @@ class ConnectionHandler:
                 self._RESTORE_ANSWER_TIMEOUT,
             )
 
-    def _forget_if_rejected(self, enable: Command, future: asyncio.Future) -> None:
+    def _forget_if_rejected(self, enable: Command[Any, Any], future: asyncio.Future[str]) -> None:
         if future.cancelled() or future.exception() is not None:
             return
         try:
@@ -380,12 +380,12 @@ class ConnectionHandler:
         return bool(self._domains_manager.missing)
 
     @staticmethod
-    def _method_name(command: Command) -> str:
+    def _method_name(command: Command[Any, Any]) -> str:
         raw_method = command.get('method', '')
         return raw_method.value if isinstance(raw_method, Enum) else raw_method
 
     @staticmethod
-    def _log_discarded_answer(command: Command, future: asyncio.Future) -> None:
+    def _log_discarded_answer(command: Command[Any, Any], future: asyncio.Future[str]) -> None:
         if future.cancelled() or future.exception() is not None:
             return
         response = json.loads(future.result())
@@ -472,12 +472,14 @@ class ConnectionHandler:
             raise asyncio.TimeoutError
         return [future.result() for future in futures]
 
-    def _forget_command(self, command: Command, future: asyncio.Future) -> None:
+    def _forget_command(self, command: Command[Any, Any], future: asyncio.Future[str]) -> None:
         # Only registered commands reach the cleanup paths.
         assert 'id' in command
         self._command_manager.remove_pending_command(command['id'], future)
 
-    def _forget_batch(self, commands: Sequence[Command], futures: list[asyncio.Future]) -> None:
+    def _forget_batch(
+        self, commands: Sequence[Command[Any, Any]], futures: list[asyncio.Future[str]]
+    ) -> None:
         for command, future in zip(commands, futures):
             self._forget_command(command, future)
 
@@ -503,7 +505,7 @@ class ConnectionHandler:
         return results
 
     @staticmethod
-    def _raise_if_failed(command: Command, response: Response) -> None:
+    def _raise_if_failed(command: Command[Any, Any], response: Response[Any]) -> None:
         """Raise when the browser answered with an error instead of a result.
 
         The CDP dispatcher always emits exactly one of ``result`` or ``error`` for
@@ -555,7 +557,7 @@ class ConnectionHandler:
         logger.debug('Removed callback: id=%s, removed=%s', callback_id, removed)
         return removed
 
-    async def clear_callbacks(self):
+    async def clear_callbacks(self) -> None:
         """Remove all registered event callbacks."""
         logger.debug('Clearing all callbacks')
         self._events_handler.clear_callbacks()
@@ -573,7 +575,7 @@ class ConnectionHandler:
         if self._detach_task is not None:
             raise WebSocketConnectionClosed('The tab has been detached')
 
-    async def close(self):
+    async def close(self) -> None:
         """Close WebSocket connection and release resources.
 
         The domains this session had enabled are forgotten too, so a later
@@ -605,7 +607,7 @@ class ConnectionHandler:
             and not reader.done()
         )
 
-    async def _ensure_active_connection(self):
+    async def _ensure_active_connection(self) -> None:
         if (
             self._is_connection_healthy()
             and not self._connection_lock.locked()
@@ -620,7 +622,7 @@ class ConnectionHandler:
             elif self._session_lacks_domains():
                 await self._restore_or_drop()
 
-    async def _establish_new_connection(self):
+    async def _establish_new_connection(self) -> None:
         await self._teardown_connection()
         ws_address = await self._resolve_ws_address()
         self._check_attached()
@@ -653,7 +655,7 @@ class ConnectionHandler:
         parts = urlsplit(ws_address)
         return urlunsplit((parts.scheme, parts.netloc, parts.path, '', ''))
 
-    async def _teardown_connection(self):
+    async def _teardown_connection(self) -> None:
         """Cancel the receive task and close any existing socket before reconnecting.
 
         The receive task is awaited with ``asyncio.wait``, which does not raise
@@ -690,7 +692,7 @@ class ConnectionHandler:
         logger.debug('Resolved page-level WebSocket address: %s', address)
         return address
 
-    async def _handle_connection_loss(self):
+    async def _handle_connection_loss(self) -> None:
         """Fail in-flight commands and clean up resources after connection loss."""
         self._command_manager.fail_all_pending(WebSocketConnectionClosed())
         await self._teardown_connection()

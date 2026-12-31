@@ -93,7 +93,7 @@ class TempDirectoryManager:
             return
         raise exc_value
 
-    def cleanup(self):
+    def cleanup(self) -> None:
         """
         Remove all tracked temporary directories with error handling.
 

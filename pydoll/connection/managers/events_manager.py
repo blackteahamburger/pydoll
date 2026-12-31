@@ -160,7 +160,7 @@ class EventsManager:
         logger.debug('Remaining callbacks: %s', len(self._event_callbacks))
         return True
 
-    def clear_callbacks(self):
+    def clear_callbacks(self) -> None:
         """Remove all registered callbacks."""
         self._event_callbacks.clear()
         logger.info('All callbacks cleared')

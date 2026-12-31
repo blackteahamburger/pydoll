@@ -412,18 +412,18 @@ class Tab(FindElementsMixin):
         )
         return response['result']['result'].get('value', '')
 
-    async def enable_page_events(self):
+    async def enable_page_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Page domain events (load, navigation, dialogs, etc.)."""
         logger.debug('Enabling Page events')
-        response = await self._execute_command(PageCommands.enable())
+        response: CDPResponse[EmptyResponse] = await self._execute_command(PageCommands.enable())
         self._page_events_enabled = True
         logger.debug('Page events enabled')
         return response
 
-    async def enable_network_events(self):
+    async def enable_network_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Network domain events (requests, responses, etc.)."""
         logger.debug('Enabling Network events')
-        response = await self._execute_command(NetworkCommands.enable())
+        response: CDPResponse[EmptyResponse] = await self._execute_command(NetworkCommands.enable())
         self._network_events_enabled = True
         logger.debug('Network events enabled')
         return response
@@ -433,7 +433,7 @@ class Tab(FindElementsMixin):
         handle_auth: bool = False,
         resource_type: ResourceType | None = None,
         request_stage: RequestStage | None = None,
-    ):
+    ) -> CDPResponse[EmptyResponse]:
         """
         Enable CDP Fetch domain for request interception.
 
@@ -462,23 +462,23 @@ class Tab(FindElementsMixin):
         logger.debug('Fetch events enabled')
         return response
 
-    async def enable_dom_events(self):
+    async def enable_dom_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP DOM domain events (document structure changes)."""
         logger.debug('Enabling DOM events')
-        response = await self._execute_command(DomCommands.enable())
+        response: CDPResponse[EmptyResponse] = await self._execute_command(DomCommands.enable())
         self._dom_events_enabled = True
         logger.debug('DOM events enabled')
         return response
 
-    async def enable_runtime_events(self):
+    async def enable_runtime_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Runtime domain events."""
         logger.debug('Enabling Runtime events')
-        response = await self._execute_command(RuntimeCommands.enable())
+        response: CDPResponse[EmptyResponse] = await self._execute_command(RuntimeCommands.enable())
         self._runtime_events_enabled = True
         logger.debug('Runtime events enabled')
         return response
 
-    async def enable_intercept_file_chooser_dialog(self):
+    async def enable_intercept_file_chooser_dialog(self) -> CDPResponse[EmptyResponse]:
         """
         Enable file chooser dialog interception for automated uploads.
 
@@ -486,7 +486,9 @@ class Tab(FindElementsMixin):
             Use expect_file_chooser context manager for convenience.
         """
         logger.info('Enabling file chooser interception')
-        response = await self._execute_command(PageCommands.set_intercept_file_chooser_dialog(True))
+        response: CDPResponse[EmptyResponse] = await self._execute_command(
+            PageCommands.set_intercept_file_chooser_dialog(True)
+        )
         self._intercept_file_chooser_dialog_enabled = True
         logger.debug('File chooser interception enabled')
         return response
@@ -576,7 +578,7 @@ class Tab(FindElementsMixin):
         finally:
             self._reset_event_flags()
 
-    async def close(self):
+    async def close(self) -> CDPResponse[EmptyResponse]:
         """
         Close this browser tab.
 
@@ -591,7 +593,7 @@ class Tab(FindElementsMixin):
         self._connection_handler._check_attached()
         registered = self._browser._tabs_opened.get(self._target_id) if self._target_id else None
         try:
-            result = await self._execute_command(PageCommands.close())
+            result: CDPResponse[EmptyResponse] = await self._execute_command(PageCommands.close())
         finally:
             if self._target_id and self._browser._tabs_opened.get(self._target_id) is registered:
                 await self._browser._forget_tab(self._target_id)
@@ -2238,7 +2240,7 @@ class Tab(FindElementsMixin):
         logger.debug('Removing callback from tab: id=%s', callback_id)
         return await self._connection_handler.remove_callback(callback_id)
 
-    async def clear_callbacks(self):
+    async def clear_callbacks(self) -> None:
         """Clear all registered event callbacks."""
         logger.debug('Clearing all callbacks from tab')
         await self._connection_handler.clear_callbacks()

@@ -1035,15 +1035,15 @@ class Tab(SyncBase[_TabImpl]):
         """Get current page title."""
         return mapping.from_impl(self._run(self._impl.title()))
 
-    def enable_page_events(self):
+    def enable_page_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Page domain events (load, navigation, dialogs, etc.)."""
         return mapping.from_impl(self._run(self._impl.enable_page_events()))
 
-    def enable_network_events(self):
+    def enable_network_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Network domain events (requests, responses, etc.)."""
         return mapping.from_impl(self._run(self._impl.enable_network_events()))
 
-    def enable_fetch_events(self, handle_auth: bool=False, resource_type: ResourceType | None=None, request_stage: RequestStage | None=None):
+    def enable_fetch_events(self, handle_auth: bool=False, resource_type: ResourceType | None=None, request_stage: RequestStage | None=None) -> CDPResponse[EmptyResponse]:
         """
         Enable CDP Fetch domain for request interception.
 
@@ -1057,15 +1057,15 @@ class Tab(SyncBase[_TabImpl]):
         """
         return mapping.from_impl(self._run(self._impl.enable_fetch_events(handle_auth=mapping.to_impl(handle_auth), resource_type=mapping.to_impl(resource_type), request_stage=mapping.to_impl(request_stage))))
 
-    def enable_dom_events(self):
+    def enable_dom_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP DOM domain events (document structure changes)."""
         return mapping.from_impl(self._run(self._impl.enable_dom_events()))
 
-    def enable_runtime_events(self):
+    def enable_runtime_events(self) -> CDPResponse[EmptyResponse]:
         """Enable CDP Runtime domain events."""
         return mapping.from_impl(self._run(self._impl.enable_runtime_events()))
 
-    def enable_intercept_file_chooser_dialog(self):
+    def enable_intercept_file_chooser_dialog(self) -> CDPResponse[EmptyResponse]:
         """
         Enable file chooser dialog interception for automated uploads.
 
@@ -1127,7 +1127,7 @@ class Tab(SyncBase[_TabImpl]):
         """
         self._run(self._impl.detach())
 
-    def close(self):
+    def close(self) -> CDPResponse[EmptyResponse]:
         """
         Close this browser tab.
 
@@ -1680,9 +1680,9 @@ class Tab(SyncBase[_TabImpl]):
         """Remove callback from tab."""
         return mapping.from_impl(self._run(self._impl.remove_callback(callback_id=mapping.to_impl(callback_id))))
 
-    def clear_callbacks(self):
+    def clear_callbacks(self) -> None:
         """Clear all registered event callbacks."""
-        return mapping.from_impl(self._run(self._impl.clear_callbacks()))
+        self._run(self._impl.clear_callbacks())
 
     @overload
     def find(self, id: str | None=..., class_name: str | None=..., name: str | None=..., tag_name: str | None=..., text: str | None=..., timeout: int=..., find_all: Literal[False]=False, raise_exc: Literal[True]=True, **attributes: str) -> WebElement: ...

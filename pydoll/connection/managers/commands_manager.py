@@ -5,7 +5,7 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pydoll.protocol.base import Command
+    from pydoll.protocol.base import Command, T_CommandParams, T_CommandResponse
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +20,13 @@ class CommandsManager:
 
     def __init__(self) -> None:
         """Initialize command manager with empty state."""
-        self._pending_commands: dict[int, asyncio.Future] = {}
+        self._pending_commands: dict[int, asyncio.Future[str]] = {}
         self._id = 1
         logger.debug('CommandsManager initialized')
 
-    def create_command_future(self, command: Command) -> asyncio.Future:
+    def create_command_future(
+        self, command: Command[T_CommandParams, T_CommandResponse]
+    ) -> asyncio.Future[str]:
         """
         Create future for command and assign unique ID.
 
@@ -35,7 +37,7 @@ class CommandsManager:
             Future that resolves when command completes.
         """
         command['id'] = self._id
-        future = asyncio.Future()  # type: ignore
+        future: asyncio.Future[str] = asyncio.Future()
         self._pending_commands[self._id] = future
         self._id += 1
         logger.debug(
@@ -43,7 +45,7 @@ class CommandsManager:
         )
         return future
 
-    def resolve_command(self, response_id: int, result: str):
+    def resolve_command(self, response_id: int, result: str) -> None:
         """Resolve pending command with its result.
 
         A late response can arrive after cancellation. Popping and checking
@@ -54,7 +56,9 @@ class CommandsManager:
             future.set_result(result)
             logger.debug('Resolved command future id=%s', response_id)
 
-    def remove_pending_command(self, command_id: int, future: asyncio.Future | None = None):
+    def remove_pending_command(
+        self, command_id: int, future: asyncio.Future[str] | None = None
+    ) -> None:
         """Remove pending command without resolving (for timeouts/cancellations).
 
         When the caller gives up on ``future``, it is cancelled, or its failure
@@ -70,7 +74,7 @@ class CommandsManager:
         elif not future.cancelled():
             future.exception()
 
-    def fail_all_pending(self, exc: BaseException):
+    def fail_all_pending(self, exc: BaseException) -> None:
         """Fail every pending command future with the given exception and clear them.
 
         Used when the connection is lost so in-flight commands raise immediately
