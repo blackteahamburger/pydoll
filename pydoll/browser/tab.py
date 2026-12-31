@@ -1059,6 +1059,8 @@ class Tab(FindElementsMixin):
         documents: dict[tuple[str, str], tuple[int, str]] = {}
 
         def record(event: dict) -> None:
+            if 'sessionId' in event:
+                return
             params = event['params']
             if params['type'] != ResourceType.DOCUMENT or 'frameId' not in params:
                 return
@@ -1319,6 +1321,8 @@ class Tab(FindElementsMixin):
         load_event = self.page_load_event
 
         def on_frame_navigated(event: dict) -> None:
+            if 'sessionId' in event:
+                return
             frame = event['params']['frame']
             if frame.get('parentId'):
                 return
@@ -1327,7 +1331,7 @@ class Tab(FindElementsMixin):
                 navigated.set_result(url)
 
         def on_loaded(event: dict) -> None:
-            if navigated.done() and not loaded.done():
+            if 'sessionId' not in event and navigated.done() and not loaded.done():
                 loaded.set_result(None)
 
         async with self._listen_for_events(
@@ -2080,7 +2084,7 @@ class Tab(FindElementsMixin):
 
         def on_load(event: dict) -> None:
             nonlocal handler
-            if handler is None:
+            if 'sessionId' not in event and handler is None:
                 handler = asyncio.create_task(
                     self._handle_cloudflare_turnstile(
                         event,
@@ -2311,14 +2315,10 @@ class Tab(FindElementsMixin):
         page_loaded = asyncio.Event()
         renderer_crashed = asyncio.Event()
 
-        def on_loaded(_: dict):
-            page_loaded.set()
-
-        def on_crashed(_: dict):
-            renderer_crashed.set()
-
         async with self._listen_for_events(
-            'page', (event_name, on_loaded), (InspectorEvent.TARGET_CRASHED, on_crashed)
+            'page',
+            (event_name, _signal_on_tab_event(page_loaded)),
+            (InspectorEvent.TARGET_CRASHED, _signal_on_tab_event(renderer_crashed)),
         ):
             logger.debug('Waiting for page load via %s (timeout=%ss)', event_name, timeout)
             yield page_loaded
@@ -2333,7 +2333,7 @@ class Tab(FindElementsMixin):
         blank_loaded = asyncio.Event()
         callback_id: int | None = None
         if self._page_events_enabled:
-            callback_id = await self.on(load_event, lambda _event: blank_loaded.set())
+            callback_id = await self.on(load_event, _signal_on_tab_event(blank_loaded))
         try:
             await self._execute_command(PageCommands.navigate('about:blank'))
             loop = asyncio.get_running_loop()
@@ -2509,6 +2509,16 @@ class DownloadHandle:
     async def read_base64(self) -> str:
         data = await self.read_bytes()
         return _b64.b64encode(data).decode('ascii')
+
+
+def _signal_on_tab_event(signal: asyncio.Event) -> Callable[[dict[str, Any]], None]:
+    """Ignore loads and crashes of other targets sharing this CDP connection."""
+
+    def receive(event: dict[str, Any]) -> None:
+        if 'sessionId' not in event:
+            signal.set()
+
+    return receive
 
 
 _EventResult = TypeVar('_EventResult')

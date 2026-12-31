@@ -27,9 +27,9 @@ async def test_go_to_matches_the_document_even_before_navigate_returns(
     fake_conn.set_response('Page.navigate', result)
     execute = fake_conn.execute_command
 
-    def fire(method, params):
+    def fire(method, params, **extra):
         for callback in fake_conn.callbacks_for(method):
-            callback({'method': method, 'params': params})
+            callback({'method': method, 'params': params, **extra})
 
     async def respond(command, **kwargs):
         reply = await execute(command, **kwargs)
@@ -49,6 +49,15 @@ async def test_go_to_matches_the_document_even_before_navigate_returns(
                         'response': {'url': url, 'status': status},
                     },
                 )
+            fire(
+                'Network.responseReceived',
+                {
+                    **result,
+                    'type': 'Document',
+                    'response': {'url': url, 'status': 502},
+                },
+                sessionId='child',
+            )
             fire('Page.loadEventFired', {})
         return reply
 
@@ -61,6 +70,19 @@ async def test_go_to_matches_the_document_even_before_navigate_returns(
     assert fake_tab.network_events_enabled
     assert not fake_conn.commands_for('Network.disable')
     assert not fake_conn.callbacks_for('Network.responseReceived')
+
+
+@pytest.mark.parametrize('event', ['Page.loadEventFired', 'Inspector.targetCrashed'])
+async def test_an_attached_target_cannot_finish_a_navigation(fake_conn, fake_tab, event):
+    fake_conn.set_response('Page.navigate', {'frameId': 'main', 'loaderId': 'current'})
+    task = asyncio.create_task(fake_tab.go_to('https://example.test/', timeout=0))
+    await asyncio.sleep(0)
+    listeners = fake_conn.callbacks_for(event)
+    assert listeners
+    for listener in listeners:
+        listener({'method': event, 'params': {}, 'sessionId': 'child'})
+    with pytest.raises(PageLoadTimeout):
+        await task
 
 
 @pytest.mark.parametrize(

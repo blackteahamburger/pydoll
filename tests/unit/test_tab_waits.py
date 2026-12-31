@@ -404,6 +404,21 @@ class TestExpectNavigation:
         assert loop.time() - started < 0.35
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize('child_event', ['Page.frameNavigated', 'Page.loadEventFired'])
+    async def test_child_session_cannot_satisfy_a_navigation(self, fake_conn, fake_tab, child_event):
+        with pytest.raises(WaitTimeout):
+            async with fake_tab.expect_navigation(timeout=0):
+                for method, params in [
+                    ('Page.frameNavigated', {'frame': {'id': 'main', 'url': 'https://a.test/'}}),
+                    ('Page.loadEventFired', {}),
+                ]:
+                    event = {'method': method, 'params': params}
+                    if method == child_event:
+                        event['sessionId'] = 'child'
+                    for callback in fake_conn.callbacks_for(method):
+                        callback(event)
+
+    @pytest.mark.asyncio
     async def test_a_load_event_before_the_navigation_does_not_count(self, fake_conn, fake_tab):
         with pytest.raises(WaitTimeout):
             async with fake_tab.expect_navigation(timeout=0.05):

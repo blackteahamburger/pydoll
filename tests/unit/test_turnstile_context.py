@@ -88,10 +88,14 @@ async def test_context_waits_for_a_late_load_and_keeps_other_listeners(fake_tab,
     await fake_tab.on(LOAD, seen.append)
     fake_tab._handle_cloudflare_turnstile = AsyncMock()
     async with fake_tab.expect_cloudflare_turnstile(1):
+        for listener in fake_conn.callbacks_for(LOAD):
+            listener({'method': LOAD, 'params': {}, 'sessionId': 'child'})
         asyncio.get_running_loop().call_soon(_load, fake_conn)
     fake_tab._handle_cloudflare_turnstile.assert_awaited_once()
+    assert 'sessionId' not in fake_tab._handle_cloudflare_turnstile.await_args.args[0]
     _load(fake_conn)
-    assert len(seen) == 2
+    assert len(seen) == 3
+    assert seen[0]['sessionId'] == 'child'
 
 
 async def test_registration_failure_restores_page_events(fake_tab, fake_conn):
