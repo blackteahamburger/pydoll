@@ -275,6 +275,9 @@ plugins:
             Elements: Elementos
             Constants: Constantes
             Exceptions: Exceções
+  # The three locales document the same Python identifiers. Prefer the current language.
+  - autorefs:
+      resolve_closest: true
   - mkdocstrings:
       handlers:
         python:

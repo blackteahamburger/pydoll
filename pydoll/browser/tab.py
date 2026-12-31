@@ -1184,8 +1184,13 @@ class Tab(FindElementsMixin):
         loading overlay, a "saving" badge, a modal that closes on its own.
 
         Args:
-            id, class_name, name, tag_name, text, **attributes: Criteria, as in ``find()``.
+            id: Element ID.
+            class_name: CSS class.
+            name: Name attribute.
+            tag_name: HTML tag.
+            text: Text to match.
             timeout: Maximum seconds to wait.
+            **attributes: Additional HTML attributes, as in ``find()``.
 
         Raises:
             WaitTimeout: If a matching element is still present after ``timeout``.
