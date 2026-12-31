@@ -148,6 +148,22 @@ async def test_new_tab_creates_and_tracks_tab(browser, fake_conn):
 
 
 @pytest.mark.asyncio
+async def test_tab_and_window_lookup_exclude_only_extension_pages_and_non_pages(browser, fake_conn):
+    targets = [
+        {'targetId': 'addon', 'type': 'page', 'url': 'chrome-extension://abc/popup.html'},
+        {'targetId': 'worker', 'type': 'worker', 'url': 'https://example.org/worker.js'},
+        {'targetId': 'page', 'type': 'page', 'url': 'https://example.org/?q=chrome-extension://'},
+    ]
+    fake_conn.set_response(TargetMethod.GET_TARGETS, {'targetInfos': targets})
+    fake_conn.set_response(TargetMethod.GET_BROWSER_CONTEXTS, {'browserContextIds': []})
+    fake_conn.set_response('Browser.getWindowForTarget', {'windowId': 7})
+
+    assert [tab.target_id for tab in await browser.get_opened_tabs()] == ['page']
+    await browser.get_window_id()
+    assert fake_conn.last_command('Browser.getWindowForTarget')['params'] == {'targetId': 'page'}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('outcome', ['ready', 'cancel', 'error'])
 async def test_callers_wait_for_a_target_listed_before_create_target_returns(
     browser, fake_conn, monkeypatch, outcome

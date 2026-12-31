@@ -133,7 +133,7 @@ async def test_listing_tabs_keeps_a_live_tab_whose_url_mentions_extension(browse
     callback_id = await tab.on(NetworkEvent.REQUEST_WILL_BE_SENT, lambda _event: None)
     await tab.go_to('data:text/html,<title>browser extension guide</title>')
 
-    await browser.get_opened_tabs()
+    assert tab in await browser.get_opened_tabs()
 
     assert tab.target_id in browser._tabs_opened
     assert await tab.remove_callback(callback_id) is True

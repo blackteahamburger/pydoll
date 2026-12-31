@@ -529,9 +529,7 @@ class Browser(ABC):  # noqa: PLR0904
         targets = await self.get_targets()
         self._check_tab_session(generation)
         valid_tab_targets = {
-            target['targetId']: target
-            for target in targets
-            if target['type'] == 'page' and 'extension' not in target['url']
+            target['targetId']: target for target in targets if self._is_valid_tab(target)
         }
         live_target_ids = {target['targetId'] for target in targets}
         created_contexts = await self._created_browser_contexts()
@@ -1262,24 +1260,19 @@ class Browser(ABC):  # noqa: PLR0904
     @staticmethod
     def _is_valid_tab(target: TargetInfo) -> bool:
         """Check if target is a valid browser tab (filters out extensions)."""
-        return target.get('type') == 'page' and 'chrome-extension://' not in target.get('url', '')
+        return target.get('type') == 'page' and not target.get('url', '').startswith(
+            'chrome-extension://'
+        )
 
-    @staticmethod
-    async def _get_valid_tab_id(targets: list[TargetInfo]) -> str:
+    @classmethod
+    async def _get_valid_tab_id(cls, targets: list[TargetInfo]) -> str:
         """
         Find valid attached tab ID.
 
         Raises:
             NoValidTabFound: If no valid attached tab is found.
         """
-        valid_tab = next(
-            (
-                tab
-                for tab in targets
-                if tab.get('type') == 'page' and 'extension' not in tab.get('url', '')
-            ),
-            None,
-        )
+        valid_tab = next((tab for tab in targets if cls._is_valid_tab(tab)), None)
 
         if not valid_tab:
             logger.error(f'No valid tab found among {len(targets)} targets')
