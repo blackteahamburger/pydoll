@@ -200,7 +200,11 @@ A automação controla abas em segundo plano sem problema, mas algumas páginas 
     await background_tab.bring_to_front()
     ```
 
-## Aguarde a desconexão de uma aba
+## Verificar a conexão da aba
+
+`tab.browser` retorna o navegador responsável pela aba, mesmo após o fechamento da página. Na API síncrona, você recebe o mesmo objeto síncrono Chrome ou Edge.
+
+`tab.is_connected` verifica o socket local e a tarefa de leitura sem abrir uma conexão nem enviar comandos. O valor pode ser falso antes do primeiro comando ou após uma desconexão temporária. Para verificar se a página ainda existe, procure `tab.target_id` no resultado de `await tab.browser.get_targets()`.
 
 Use `reason = await tab.wait_disconnected()` para aguardar o encerramento da conexão atual. O método devolve uma exceção `WebSocketConnectionClosed` que você pode examinar ou lançar. Sem uma conexão ativa, o retorno é imediato. Uma reconexão exige uma nova espera. Cancelar a espera mantém a conexão aberta. Na API síncrona, use `reason = tab.wait_disconnected()`.
 

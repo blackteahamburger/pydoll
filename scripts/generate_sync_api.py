@@ -388,6 +388,14 @@ def _returns(node: ast.FunctionDef | ast.AsyncFunctionDef, method: Method, namin
     if node.returns is None:
         return ''
     returns = node.returns
+    # The native API wraps both concrete browsers. The Playwright API has
+    # its own Browser facade, so its annotation is already correct.
+    if (
+        isinstance(returns, ast.Name)
+        and returns.id == 'Browser'
+        and 'Browser' not in naming.facade_names
+    ):
+        return ' -> Chrome | Edge'
     if (
         isinstance(returns, ast.Subscript)
         and isinstance(returns.value, ast.Name)

@@ -891,6 +891,11 @@ class Tab(SyncBase):
         return mapping.from_impl(self._impl.target_id)
 
     @property
+    def browser(self) -> Chrome | Edge:
+        """The browser that owns this tab, even after the page closes."""
+        return mapping.from_impl(self._impl.browser)
+
+    @property
     def browser_context_id(self) -> str | None:
         """Browser context this tab belongs to (None for the default context)."""
         return mapping.from_impl(self._impl.browser_context_id)
@@ -1094,6 +1099,16 @@ class Tab(SyncBase):
     def disable_intercept_file_chooser_dialog(self):
         """Disable file chooser dialog interception."""
         return mapping.from_impl(self._run(self._impl.disable_intercept_file_chooser_dialog()))
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether this tab currently has an open socket and an active reader.
+
+        This snapshot does no I/O. A new tab may have no connection yet, and
+        a live page can outlast its socket. Use browser.get_targets() to check
+        whether the target still exists.
+        """
+        return mapping.from_impl(self._impl.is_connected)
 
     def wait_disconnected(self) -> WebSocketConnectionClosed:
         """Wait for the current tab connection to close and return the reason.

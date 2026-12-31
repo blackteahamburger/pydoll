@@ -281,6 +281,7 @@ async def test_handle_dialog_sends_command_when_present(cdp_server, fake_tab):
 
 @pytest.mark.asyncio
 async def test_wait_disconnected_does_not_open_a_connection(cdp_server, fake_tab):
+    assert not fake_tab.is_connected
     error = await asyncio.wait_for(fake_tab.wait_disconnected(), timeout=1)
     assert isinstance(error, WebSocketConnectionClosed)
     assert cdp_server.total_connections == 0
@@ -289,6 +290,7 @@ async def test_wait_disconnected_does_not_open_a_connection(cdp_server, fake_tab
 @pytest.mark.asyncio
 async def test_wait_disconnected_tracks_only_the_current_socket(cdp_server, fake_tab):
     await fake_tab.enable_page_events()
+    assert fake_tab.is_connected
     cancelled = asyncio.create_task(fake_tab.wait_disconnected())
     observer = asyncio.create_task(fake_tab.wait_disconnected())
     await asyncio.sleep(0)
@@ -301,8 +303,11 @@ async def test_wait_disconnected_tracks_only_the_current_socket(cdp_server, fake
 
     await cdp_server.drop_connections()
     assert isinstance(await asyncio.wait_for(observer, timeout=2), WebSocketConnectionClosed)
+    assert not fake_tab.is_connected
+    assert cdp_server.total_connections == 1
     previous = cdp_server.total_connections
     await fake_tab.enable_dom_events()
+    assert fake_tab.is_connected
     assert cdp_server.total_connections == previous + 1
     again = asyncio.create_task(fake_tab.wait_disconnected())
     await asyncio.sleep(0)

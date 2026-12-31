@@ -216,6 +216,11 @@ class Tab(FindElementsMixin):
         return self._target_id
 
     @property
+    def browser(self) -> Browser:
+        """The browser that owns this tab, even after the page closes."""
+        return self._browser
+
+    @property
     def browser_context_id(self) -> str | None:
         """Browser context this tab belongs to (None for the default context)."""
         return self._browser_context_id
@@ -527,6 +532,16 @@ class Tab(FindElementsMixin):
         self._intercept_file_chooser_dialog_enabled = False
         logger.debug('File chooser interception disabled')
         return response
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether this tab currently has an open socket and an active reader.
+
+        This snapshot does no I/O. A new tab may have no connection yet, and
+        a live page can outlast its socket. Use browser.get_targets() to check
+        whether the target still exists.
+        """
+        return self._connection_handler._is_connection_healthy()
 
     async def wait_disconnected(self) -> WebSocketConnectionClosed:
         """Wait for the current tab connection to close and return the reason.

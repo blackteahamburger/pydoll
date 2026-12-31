@@ -200,7 +200,11 @@
     await background_tab.bring_to_front()
     ```
 
-## 等待标签页断开连接
+## 查看标签页连接
+
+`tab.browser` 返回标签页所属的浏览器，页面关闭后仍可访问。同步 API 返回原来的同步 Chrome 或 Edge 对象。
+
+`tab.is_connected` 只检查本地连接和接收任务，不会打开连接或发送命令。第一次发送命令前或连接暂时中断时，它可能为假。要确认页面是否仍然存在，可以在 `await tab.browser.get_targets()` 的结果中查找 `tab.target_id`。
 
 使用 `reason = await tab.wait_disconnected()` 等待当前连接断开。返回的 `WebSocketConnectionClosed` 异常可用于检查原因或直接抛出。没有活动连接时会立即返回。重连后需要重新等待。取消等待不会关闭连接。同步形式为 `reason = tab.wait_disconnected()`。
 

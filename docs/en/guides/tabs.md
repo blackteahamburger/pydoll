@@ -200,7 +200,11 @@ Automation drives background tabs fine, but some pages only run timers or animat
     await background_tab.bring_to_front()
     ```
 
-## Wait for a tab to disconnect
+## Inspect the tab connection
+
+`tab.browser` is the browser that owns the tab. It remains available after the page closes. In the sync API you get the same synchronous Chrome or Edge object back.
+
+`tab.is_connected` checks the local socket and its reader without opening a connection or sending a command. It can be false before the first command or after a temporary disconnection. To check whether the page still exists, look for `tab.target_id` in the result of `await tab.browser.get_targets()`.
 
 Use `reason = await tab.wait_disconnected()` to observe the current connection. It returns a `WebSocketConnectionClosed` exception that you can raise or inspect. With no live connection it returns immediately. A reconnect starts a new connection and requires a new wait. Cancelling a wait leaves the connection open. The sync form is `reason = tab.wait_disconnected()`.
 

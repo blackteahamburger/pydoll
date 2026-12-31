@@ -108,6 +108,9 @@ class FakeConnection:
         """Remove every registered callback."""
         self._callbacks.clear()
 
+    def _is_connection_healthy(self) -> bool:
+        return True
+
     async def ping(self, timeout: float = 5) -> bool:
         """A fake connection is always responsive."""
         return True

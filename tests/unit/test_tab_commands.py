@@ -21,6 +21,17 @@ from pydoll.protocol.network.types import ErrorReason
 from tests.unit.conftest import FakeConnection
 
 
+def test_tab_exposes_its_owner_without_starting_it():
+    browser = Chrome()
+    tab = Tab(browser=browser, target_id='tab')
+    assert tab.browser is browser
+    assert not tab.is_connected
+    with pytest.raises(AttributeError):
+        tab.browser = Chrome()
+    with pytest.raises(AttributeError):
+        tab.is_connected = True
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     'enable_method, disable_method, command, flag',

@@ -33,7 +33,11 @@ def options():
 def test_wait_disconnected_returns_the_reason_after_shutdown(options):
     with Chrome(options=options) as browser:
         tab = browser.start()
+        assert tab.browser is browser
         tab.title()
+        assert tab.is_connected
+    assert tab.browser is browser
+    assert not tab.is_connected
     assert isinstance(tab.wait_disconnected(), WebSocketConnectionClosed)
 
 
