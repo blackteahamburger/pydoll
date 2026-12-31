@@ -77,8 +77,6 @@ class Request:
                 the browser's session state (cookies, authentication, etc.).
         """
         self.tab = tab
-        self._network_events_enabled = False
-        self._callback_ids: list[int] = []
         self._requests_sent: list[RequestSentEvent] = []
         self._requests_received: list[RequestReceivedEvent] = []
         logger.debug('Request helper initialized for tab')
@@ -135,7 +133,14 @@ class Request:
             f'headers={bool(headers)}, json={json is not None}, data={data is not None}'
         )
         try:
-            result = await self._execute_fetch_request(final_url, options)
+            async with self.tab._listen_for_events(
+                'network',
+                (NetworkEvent.REQUEST_WILL_BE_SENT, self._requests_sent.append),
+                (NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO, self._requests_sent.append),
+                (NetworkEvent.RESPONSE_RECEIVED, self._requests_received.append),
+                (NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO, self._requests_received.append),
+            ):
+                result = await self._execute_fetch_request(final_url, options)
         except Exception as exc:
             logger.error(f'Request failed: {exc}')
             raise HTTPError(f'Request failed: {str(exc)}') from exc
@@ -148,7 +153,8 @@ class Request:
             cookies = self._extract_set_cookies()
             return self._build_response(result, received_headers, sent_headers, cookies)
         finally:
-            await self._clear_callbacks()
+            self._requests_sent.clear()
+            self._requests_received.clear()
 
     async def get(
         self,
@@ -377,7 +383,6 @@ class Request:
     async def _execute_fetch_request(self, url: str, options: dict[str, Any]) -> EvaluateResponse:
         """Execute the fetch request using browser's runtime."""
         script = Scripts.MAKE_REQUEST.format(url=jsonlib.dumps(url), options=jsonlib.dumps(options))
-        await self._register_callbacks()
         logger.debug('Registered network callbacks and executing fetch via Runtime.evaluate')
 
         return await self.tab._execute_command(
@@ -408,63 +413,6 @@ class Request:
             cookies=cookies,
             url=result_value['url'],
         )
-
-    async def _register_callbacks(self) -> None:
-        """Register network event listeners to capture request/response metadata.
-
-        Sets up CDP event listeners to capture all network activity during the
-        request execution. This includes both outgoing request data and incoming
-        response data, which are used for header and cookie extraction.
-
-        Note:
-            Network events are only enabled if not already active on the tab.
-        """
-        if not self.tab.network_events_enabled:
-            await self.tab.enable_network_events()
-            self._network_events_enabled = True
-            logger.debug('Network events enabled on tab for request capture')
-
-        def append_received_request(event: dict) -> None:
-            self._requests_received.append(cast(RequestReceivedEvent, event))
-            logger.debug(f'Appended received request: event={event}')
-
-        def append_sent_request(event: dict) -> None:
-            self._requests_sent.append(cast(RequestSentEvent, event))
-            logger.debug(f'Appended sent request: event={event}')
-
-        self._callback_ids = [
-            await self.tab.on(
-                NetworkEvent.REQUEST_WILL_BE_SENT,
-                callback=append_sent_request,
-            ),
-            await self.tab.on(
-                NetworkEvent.REQUEST_WILL_BE_SENT_EXTRA_INFO,
-                callback=append_sent_request,
-            ),
-            await self.tab.on(
-                NetworkEvent.RESPONSE_RECEIVED,
-                callback=append_received_request,
-            ),
-            await self.tab.on(
-                NetworkEvent.RESPONSE_RECEIVED_EXTRA_INFO,
-                callback=append_received_request,
-            ),
-        ]
-
-    async def _clear_callbacks(self) -> None:
-        """Clean up network event listeners and disable network monitoring.
-
-        Removes only the callbacks registered by this request instance
-        (surgical removal) so other listeners (e.g. HarRecorder) are
-        not affected.
-        """
-        for callback_id in self._callback_ids:
-            await self.tab.remove_callback(callback_id)
-        self._callback_ids.clear()
-        if self._network_events_enabled:
-            await self.tab.disable_network_events()
-            self._network_events_enabled = False
-            logger.debug('Network events disabled on tab after request')
 
     def _extract_received_headers(self) -> list[HeaderEntry]:
         """Extract headers from response network events.
