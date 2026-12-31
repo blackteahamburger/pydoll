@@ -74,6 +74,15 @@ async def test_context_does_not_hang_without_a_load(fake_tab, fake_conn):
     assert not fake_tab.page_events_enabled
 
 
+@pytest.mark.parametrize('timeout', [-1, float('nan'), float('inf')])
+async def test_invalid_timeout_fails_before_registration(fake_tab, fake_conn, timeout):
+    with pytest.raises(ValueError, match='time_to_wait_captcha'):
+        async with fake_tab.expect_cloudflare_turnstile(timeout):
+            pytest.fail('invalid timeout')
+    assert not fake_conn.commands
+    assert not fake_conn._callbacks
+
+
 async def test_context_waits_for_a_late_load_and_keeps_other_listeners(fake_tab, fake_conn):
     seen = []
     await fake_tab.on(LOAD, seen.append)

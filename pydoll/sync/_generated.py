@@ -1601,7 +1601,8 @@ class Tab(SyncBase):
                 document. Omit it to use the first widget found on the page.
 
         Raises:
-            ValueError: The selector is invalid or ambiguous.
+            ValueError: The timeout is negative or non-finite, or the selector
+                is invalid or ambiguous.
         """
         return mapping.from_impl(self._impl.expect_cloudflare_turnstile(time_to_wait_captcha=mapping.to_impl(time_to_wait_captcha), widget_selector=mapping.to_impl(widget_selector)))
 

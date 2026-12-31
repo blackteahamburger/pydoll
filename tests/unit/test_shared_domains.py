@@ -11,11 +11,11 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.mark.parametrize('pre_enabled', [False, True])
-@pytest.mark.parametrize('second', ['har', 'wait', 'chooser', 'request'])
+@pytest.mark.parametrize('second', ['har', 'wait', 'chooser', 'request', 'turnstile', 'status'])
 async def test_an_earlier_exit_keeps_the_later_operation_listening(
     fake_tab, fake_conn, pre_enabled, second
 ):
-    page = second == 'chooser'
+    page = second in {'chooser', 'turnstile'}
     domain = 'Page' if page else 'Network'
     if pre_enabled:
         if page:
@@ -64,6 +64,8 @@ async def test_an_earlier_exit_keeps_the_later_operation_listening(
                 'har': fake_tab.request.record(),
                 'wait': fake_tab.expect_response('**'),
                 'chooser': fake_tab.expect_file_chooser('example.txt'),
+                'turnstile': fake_tab.expect_cloudflare_turnstile(),
+                'status': fake_tab._document_responses(),
             }[second]
             with pytest.raises(LookupError, match='stop operation'):
                 async with operation:

@@ -38,7 +38,7 @@ async def test_partial_registration_rolls_back_only_its_own_state(
                 'navigation': fake_tab.expect_navigation(),
                 'request': fake_tab.expect_request('**'),
                 'response': fake_tab.expect_response('**'),
-                'load': fake_tab._wait_page_load(),
+                'load': fake_tab._wait_page_load(fake_tab.page_load_event),
             }[operation]
             async with wait:
                 pytest.fail('the context must not enter')

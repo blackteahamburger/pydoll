@@ -994,10 +994,11 @@ class Tab(FindElementsMixin):
             PageLoadTimeout: If page doesn't finish loading within timeout.
         """
         logger.info('Navigating to URL: %s (timeout=%ss)', url, timeout)
+        load_event = self.page_load_event
         if self._connection_handler.target_crashed:
-            await self._recover_crashed_renderer(timeout)
+            await self._recover_crashed_renderer(load_event, timeout)
         capture = self._document_responses() if raise_for_status else contextlib.nullcontext()
-        async with capture as documents, self._wait_page_load(timeout=timeout) as loaded:
+        async with capture as documents, self._wait_page_load(load_event, timeout) as loaded:
             response: NavigateResponse = await self._execute_command(PageCommands.navigate(url))
             result = response['result']
             if error_text := result.get('errorText'):
@@ -1447,7 +1448,7 @@ class Tab(FindElementsMixin):
             entries = history['result']['entries']
             await self.go_to(entries[history['result']['currentIndex']]['url'])
             return
-        async with self._wait_page_load():
+        async with self._wait_page_load(self.page_load_event):
             await self._execute_command(
                 PageCommands.reload(
                     ignore_cache=ignore_cache,
@@ -2037,13 +2038,16 @@ class Tab(FindElementsMixin):
                 document. Omit it to use the first widget found on the page.
 
         Raises:
-            ValueError: The selector is invalid or ambiguous.
+            ValueError: The timeout is negative or non-finite, or the selector
+                is invalid or ambiguous.
         """
+        if not isfinite(time_to_wait_captcha) or time_to_wait_captcha < 0:
+            raise ValueError('time_to_wait_captcha must be finite and non-negative')
         if widget_selector is not None and not widget_selector.strip():
             raise ValueError('widget_selector must be a non-empty CSS selector')
 
         handler: asyncio.Task[None] | None = None
-        finished = asyncio.Event()
+        finished: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
         def on_load(event: dict) -> None:
             nonlocal handler
@@ -2055,18 +2059,13 @@ class Tab(FindElementsMixin):
                         widget_selector=widget_selector,
                     )
                 )
-                handler.add_done_callback(lambda _: finished.set())
+                handler.add_done_callback(lambda _: finished.set_result(None))
 
-        async with contextlib.AsyncExitStack() as stack:
-            if not self.page_events_enabled:
-                await self.enable_page_events()
-                stack.push_async_callback(self.disable_page_events)
-            callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, on_load)
-            stack.push_async_callback(self.remove_callback, callback_id)
+        async with self._listen_for_events('page', (PageEvent.LOAD_EVENT_FIRED, on_load)):
             try:
                 yield
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(finished.wait(), timeout=time_to_wait_captcha)
+                    await _wait_for_event(finished, time_to_wait_captcha)
                 if handler is not None and handler.done():
                     handler.result()
             finally:
@@ -2279,10 +2278,9 @@ class Tab(FindElementsMixin):
     }
 
     @asynccontextmanager
-    async def _wait_page_load(self, timeout: int = 300):
+    async def _wait_page_load(self, event_name: PageEvent, timeout: int = 300):
         page_loaded = asyncio.Event()
         renderer_crashed = asyncio.Event()
-        event_name = self.page_load_event
 
         def on_loaded(_: dict):
             page_loaded.set()
@@ -2301,9 +2299,8 @@ class Tab(FindElementsMixin):
                 raise PageLoadTimeout() from error
             logger.debug('Page load event received: %s', event_name)
 
-    async def _recover_crashed_renderer(self, timeout: float) -> None:
+    async def _recover_crashed_renderer(self, load_event: PageEvent, timeout: float) -> None:
         logger.info('Tab renderer crashed; starting a new one before navigating')
-        load_event = self.page_load_event
         blank_loaded = asyncio.Event()
         callback_id: int | None = None
         if self._page_events_enabled:
