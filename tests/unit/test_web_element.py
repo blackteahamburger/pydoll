@@ -21,6 +21,7 @@ from pydoll.exceptions import (
     ElementNotInteractable,
     ElementNotVisible,
     InvalidFileExtension,
+    InvalidResponse,
     MissingScreenshotPath,
     WaitElementTimeout,
 )
@@ -492,3 +493,37 @@ def test_a_shadow_root_hands_the_host_mouse_to_its_elements(fake_conn):
     host = WebElement('host', fake_conn, attributes_list=['tag_name', 'div'], mouse=tab_mouse)
     assert ShadowRoot('shadow', fake_conn, host_element=host)._mouse is tab_mouse
     assert ShadowRoot('shadow', fake_conn)._mouse is None
+
+
+@pytest.mark.asyncio
+async def test_children_ignore_accessors_and_non_element_properties(fake_conn, make_element):
+    fake_conn.set_response('Runtime.callFunctionOn', {'result': {'objectId': 'array'}})
+    fake_conn.set_response('Runtime.getProperties', {'result': [
+        {'name': '0', 'get': {'objectId': 'getter'}},
+        {'name': '1', 'value': {'type': 'undefined'}},
+        {'name': '2', 'value': {'objectId': 'child'}},
+        {'name': 'other', 'value': {'objectId': 'method'}},
+    ]})
+    fake_conn.set_response('DOM.describeNode', {'node': {'nodeName': 'DIV'}})
+    children = await make_element().get_children_elements()
+    assert [child.tag_name for child in children] == ['div']
+    assert fake_conn.last_command('DOM.describeNode')['params']['objectId'] == 'child'
+
+
+@pytest.mark.asyncio
+async def test_missing_dom_quad_still_falls_back_to_js(fake_conn, make_element):
+    fake_conn.set_response('DOM.getBoxModel', {'model': {}})
+    fake_conn.set_response('Runtime.callFunctionOn', {
+        'result': {'value': '{"x": 1, "y": 3, "width": 8, "height": 4}'},
+    })
+    element = make_element()
+    assert await element._target_point(0, 0) == (5, 5)
+
+
+@pytest.mark.asyncio
+async def test_missing_script_value_does_not_claim_editability(fake_conn, make_element):
+    fake_conn.set_response('Runtime.callFunctionOn', {'result': {'type': 'undefined'}})
+    element = make_element()
+    assert await element.is_editable() is False
+    with pytest.raises(InvalidResponse):
+        await element.get_bounds_using_js()
