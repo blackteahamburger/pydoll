@@ -23,7 +23,7 @@ import logging
 import os
 import threading
 import weakref
-from typing import Any, Callable, Coroutine, Generic, TypeVar
+from typing import Any, Awaitable, Callable, Generic, TypeVar
 
 T = TypeVar('T')
 
@@ -93,10 +93,8 @@ class EventLoopThread:
         self._loop.call_soon(self._ready.set)
         self._loop.run_forever()
 
-    def run(
-        self, awaitable: Coroutine[Any, Any, T] | asyncio.Future[T], timeout: float | None = None
-    ) -> T:
-        """Run a coroutine on the loop from another thread and wait for its result."""
+    def run(self, awaitable: Awaitable[T], timeout: float | None = None) -> T:
+        """Run an awaitable on the loop from another thread and wait for its result."""
         if self._closed:
             if inspect.iscoroutine(awaitable):
                 awaitable.close()
@@ -184,12 +182,23 @@ def _log_callback_failure(future: asyncio.Future[object], name: str) -> None:
         logger.error('Sync callback %s raised', name, exc_info=error)
 
 
-async def _await(awaitable: Any) -> Any:
+async def _await(awaitable: Awaitable[T]) -> T:
     return await awaitable
 
 
-def run_sync(awaitable: Any, timeout: float | None = None) -> Any:
-    """Run an awaitable on the shared loop and block for its result."""
+def run_sync(awaitable: Awaitable[T], timeout: float | None = None) -> T:
+    """Run an awaitable on PyDoll's sync loop and return its result unchanged.
+
+    Use ``run_sync(describe(tab.impl))`` to call an async extension. Any pending
+    futures and tasks must belong to PyDoll's loop. Exceptions propagate to
+    the caller. Set a deadline inside the coroutine if cleanup must finish
+    before this call returns.
+
+    Raises:
+        SyncError: Called from PyDoll's sync loop thread.
+        concurrent.futures.TimeoutError: The wait exceeded ``timeout`` seconds.
+            Cancellation is requested but cleanup may still be running.
+    """
     return EventLoopThread.instance().run(awaitable, timeout)
 
 
