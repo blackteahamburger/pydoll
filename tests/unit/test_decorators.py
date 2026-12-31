@@ -1,6 +1,7 @@
 """Tests for the retry decorator."""
 
 import asyncio
+import inspect
 import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock, MagicMock, call
@@ -670,7 +671,7 @@ class TestRetryDecoratorSyncFunctions:
 
         assert flaky() == 'success'
         assert call_count == 3
-        assert not asyncio.iscoroutinefunction(flaky)
+        assert not inspect.iscoroutinefunction(flaky)
 
     def test_sync_function_raises_after_exhausting_retries(self):
         @retry(max_retries=1, exceptions=[ElementNotFound], delay=0)
@@ -738,3 +739,44 @@ class TestRetryDecoratorSyncFunctions:
         with pytest.raises(ElementNotFound):
             always_fails()
         assert slept == [1.0, 2.0]
+
+
+@pytest.mark.parametrize('defer', [False, True])
+def test_sync_retry_rejects_awaitable_hooks_without_repeating_the_call(defer):
+    calls = []
+
+    async def hook():
+        pass
+
+    @retry(on_retry=(lambda: hook()) if defer else hook)
+    def fail():
+        calls.append(1)
+        raise ValueError('try again')
+
+    with pytest.raises(TypeError, match='on_retry must be synchronous'):
+        fail()
+    assert calls == [1]
+
+
+@pytest.mark.asyncio
+async def test_retry_awaits_the_return_value_of_a_falsey_callable_once():
+    calls = []
+
+    async def record(value):
+        calls.append(value)
+
+    class Hook:
+        def __bool__(self):
+            return False
+
+        def __call__(self, value):
+            return record(value)
+
+    @retry(max_retries=1, on_retry=Hook())
+    async def fail_once(value: int, *, extra: int) -> int:
+        if not calls:
+            raise ValueError('retry')
+        return value + extra
+
+    assert await fail_once(3, extra=4) == 7
+    assert calls == [3]
