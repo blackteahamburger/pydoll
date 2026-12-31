@@ -23,7 +23,9 @@ import logging
 import os
 import threading
 import weakref
-from typing import Any, Awaitable, Callable, Generic, TypeVar
+from typing import Any, Awaitable, Callable, Generic, TypeVar, cast
+
+from typing_extensions import Self
 
 T = TypeVar('T')
 ImplT = TypeVar('ImplT')
@@ -227,16 +229,16 @@ class Mapping:
     """Convert implementation objects into facades and back."""
 
     def __init__(self) -> None:
-        self._facades: dict[type, type[SyncBase]] = {}
-        self._cache: weakref.WeakValueDictionary[int, SyncBase] = weakref.WeakValueDictionary()
+        self._facades: dict[type, type[SyncBase[Any]]] = {}
+        self._cache: weakref.WeakValueDictionary[int, SyncBase[Any]] = weakref.WeakValueDictionary()
         self._handlers: weakref.WeakKeyDictionary[
             EventLoopThread, weakref.WeakValueDictionary[Any, Callable[..., Any]]
         ] = weakref.WeakKeyDictionary()
 
-    def register(self, impl_type: type, facade_type: type[SyncBase]) -> None:
+    def register(self, impl_type: type[ImplT], facade_type: type[SyncBase[ImplT]]) -> None:
         self._facades[impl_type] = facade_type
 
-    def facade_for(self, value: Any) -> type[SyncBase] | None:
+    def facade_for(self, value: ImplT) -> type[SyncBase[ImplT]] | None:
         for base in type(value).__mro__:
             facade = self._facades.get(base)
             if facade is not None:
@@ -376,7 +378,7 @@ class SyncBase(Generic[ImplT]):
         mapping._cache[id(impl)] = self
 
     @classmethod
-    def _wrap(cls, impl: Any) -> SyncBase:
+    def _wrap(cls, impl: ImplT) -> Self:
         """Build a facade around ``impl`` without running the public constructor."""
         facade = cls.__new__(cls)
         facade._impl = impl
@@ -415,7 +417,7 @@ class SyncContextManager(Generic[T]):
         self._mapping = owner
 
     def __enter__(self) -> T:
-        return self._mapping.from_impl(run_sync(self._manager.__aenter__()))
+        return cast(T, self._mapping.from_impl(run_sync(self._manager.__aenter__())))
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> Any:
         return run_sync(self._manager.__aexit__(exc_type, exc, tb))
