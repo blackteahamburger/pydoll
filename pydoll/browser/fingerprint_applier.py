@@ -191,14 +191,14 @@ class FingerprintApplier:
     async def _apply_native_overrides(
         self,
         fingerprint: FingerprintConfig,
-        parsed: 'ParsedUserAgent' | None,
+        parsed: ParsedUserAgent | None,
         accept_language: str | None,
         mobile: bool,
         headless: bool,
     ) -> None:
         """Send every CDP-native override of the profile to the page session."""
         tab = self._tab
-        if parsed is not None:
+        if parsed is not None and 'user_agent' in fingerprint:
             self._warn_on_user_agent_option_conflict(fingerprint['user_agent'], parsed)
             self._apply_client_hint_overrides(parsed, fingerprint.get('client_hints'))
             if self._launch_identity_covers_page(fingerprint, parsed):
@@ -283,7 +283,7 @@ class FingerprintApplier:
 
     @staticmethod
     def _apply_client_hint_overrides(
-        parsed: 'ParsedUserAgent', client_hints: 'ClientHintsFingerprint' | None
+        parsed: 'ParsedUserAgent', client_hints: ClientHintsFingerprint | None
     ) -> None:
         """Pin the high-entropy Client Hints the User-Agent string cannot carry."""
         if not client_hints:
@@ -324,7 +324,7 @@ class FingerprintApplier:
         return on_frame_navigated
 
     @staticmethod
-    def _touch_emulation_command(fingerprint: FingerprintConfig) -> 'Command' | None:
+    def _touch_emulation_command(fingerprint: FingerprintConfig) -> Command | None:
         """Build the native touch-emulation command for a touch-capable profile.
 
         ``Emulation.setTouchEmulationEnabled`` sets ``navigator.maxTouchPoints``,
@@ -500,7 +500,7 @@ class FingerprintApplier:
     async def _setup_worker_override(
         self,
         fingerprint: FingerprintConfig,
-        parsed: 'ParsedUserAgent' | None,
+        parsed: ParsedUserAgent | None,
         accept_language: str | None,
         mobile: bool,
         setup_browser_scope: bool = True,
@@ -631,7 +631,7 @@ class FingerprintApplier:
         return None
 
     def _launch_identity_matches(
-        self, fingerprint: FingerprintConfig, parsed: 'ParsedUserAgent' | None
+        self, fingerprint: FingerprintConfig, parsed: ParsedUserAgent | None
     ) -> bool:
         """Whether the browser already launched with this profile's identity.
 
@@ -725,8 +725,9 @@ class FingerprintApplier:
             TargetCommands.get_target_info(frame_id), timeout=self._WORKER_COMMAND_TIMEOUT
         )
         with suppress(KeyError, TypeError):
-            context_id = response['result']['targetInfo']['browserContextId']
-            return registry.get(context_id)
+            target = response['result']['targetInfo']
+            if 'browserContextId' in target:
+                return registry.get(target['browserContextId'])
         return None
 
     @staticmethod
@@ -742,6 +743,7 @@ class FingerprintApplier:
         signal (Cloudflare's detection IDs and Akamai's request anomalies both
         name it).
         """
+        assert 'user_agent' in fingerprint
         parsed = UserAgentParser.parse(fingerprint['user_agent'])
         languages = fingerprint.get('locale', {}).get('languages', [])
         replacements = {'user-agent': parsed.reduced_user_agent}
@@ -797,7 +799,7 @@ class FingerprintApplier:
         self,
         connection: ConnectionHandler,
         worker_types: set[str],
-        parsed: 'ParsedUserAgent' | None,
+        parsed: ParsedUserAgent | None,
         accept_language: str | None,
         mobile: bool,
         hardware_concurrency: int | None,
@@ -805,7 +807,7 @@ class FingerprintApplier:
         worker_deferred_js: str = '',
         scope_context_id: object = _NO_WORKER_SCOPE,
         include_iframes: bool = False,
-        fingerprint: 'FingerprintConfig' | None = None,
+        fingerprint: FingerprintConfig | None = None,
         page_js: str = '',
     ) -> Callable[[dict], Awaitable[None]]:
         """Build an attachedToTarget handler that replays the fingerprint on workers.
@@ -899,7 +901,7 @@ class FingerprintApplier:
         self,
         connection: ConnectionHandler,
         session_id: str,
-        parsed: 'ParsedUserAgent' | None,
+        parsed: ParsedUserAgent | None,
         accept_language: str | None,
         mobile: bool,
         hardware_concurrency: int | None,
@@ -938,7 +940,7 @@ class FingerprintApplier:
         self,
         connection: ConnectionHandler,
         session_id: str,
-        parsed: 'ParsedUserAgent' | None,
+        parsed: ParsedUserAgent | None,
         accept_language: str | None,
         mobile: bool,
         fingerprint: FingerprintConfig,
@@ -1018,7 +1020,7 @@ class FingerprintApplier:
 
     def _device_metrics_command(
         self, screen: 'ScreenFingerprint', mobile: bool, include_screen_size: bool = True
-    ) -> 'Command' | None:
+    ) -> Command | None:
         """Build the ``setDeviceMetricsOverride`` command from screen config.
 
         Headful (``include_screen_size``): the ``screen.width`` / ``screen.height``
@@ -1067,7 +1069,7 @@ class FingerprintApplier:
     @staticmethod
     def _media_features_command(
         media_features: 'MediaFeaturesFingerprint',
-    ) -> 'Command' | None:
+    ) -> Command | None:
         """Build the ``setEmulatedMedia`` command, or ``None`` when nothing is set."""
         candidates = (
             ('color-gamut', media_features.get('color_gamut')),
@@ -1295,7 +1297,7 @@ class FingerprintApplier:
         return screens[0].get('id')
 
     @staticmethod
-    def _work_area_insets(screen: 'ScreenFingerprint', dpr: int) -> 'WorkAreaInsets' | None:
+    def _work_area_insets(screen: 'ScreenFingerprint', dpr: int) -> WorkAreaInsets | None:
         """Build physical-pixel work-area insets from the fingerprint's avail_*.
 
         The vertical gap ``height - avail_height`` is reserved at ``avail_top``

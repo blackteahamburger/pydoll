@@ -1034,7 +1034,7 @@ def _build_webgpu_js(webgpu: WebGPUProfile) -> str:
     info: dict[str, object] = {'vendor': webgpu['vendor']}
     for key in ('architecture', 'device', 'description'):
         if key in webgpu:
-            info[key] = webgpu[key]
+            info[key] = webgpu.get(key)
     if 'is_fallback_adapter' in webgpu:
         info['isFallbackAdapter'] = webgpu['is_fallback_adapter']
     limits = webgpu.get('limits')

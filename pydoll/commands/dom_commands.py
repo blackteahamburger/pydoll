@@ -183,7 +183,7 @@ class DomCommands:
         return Command(method=DomMethod.DISABLE)
 
     @staticmethod
-    def enable(include_whitespace: 'IncludeWhitespace' | None = None) -> EnableCommand:
+    def enable(include_whitespace: IncludeWhitespace | None = None) -> EnableCommand:
         """
         Enables DOM agent for the current page.
 
@@ -892,8 +892,8 @@ class DomCommands:
     def get_container_for_node(
         node_id: int,
         container_name: str | None = None,
-        physical_axes: 'PhysicalAxes' | None = None,
-        logical_axes: 'LogicalAxes' | None = None,
+        physical_axes: PhysicalAxes | None = None,
+        logical_axes: LogicalAxes | None = None,
         queries_scroll_state: bool | None = None,
     ) -> GetContainerForNodeCommand:
         """
