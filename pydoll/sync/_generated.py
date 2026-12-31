@@ -102,6 +102,7 @@ from pydoll.protocol.runtime.types import ExceptionDetails, RemoteObject
 from pydoll.utils import UrlPattern, decode_base64_to_bytes, has_return_outside_function, url_matcher
 from pydoll.utils.bundle import build_asset_filename, collect_frame_resources, filter_fetchable_resources, inline_all_assets, rewrite_html_urls
 from pydoll.extractor.model import ExtractionModel
+from pydoll.protocol.base import Response as CDPResponse
 from pydoll.protocol.dom.methods import DescribeNodeResponse, GetDocumentResponse, QuerySelectorAllResponse, ResolveNodeResponse
 from pydoll.protocol.fetch.types import RequestStage
 from pydoll.protocol.network.events import RequestWillBeSentEvent
@@ -1076,28 +1077,28 @@ class Tab(SyncBase):
         """
         return mapping.from_impl(self._run(self._impl.enable_intercept_file_chooser_dialog()))
 
-    def disable_fetch_events(self):
-        """Disable CDP Fetch domain and release paused requests."""
+    def disable_fetch_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Release paused requests. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_fetch_events()))
 
-    def disable_page_events(self):
-        """Disable CDP Page domain events."""
+    def disable_page_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Page events. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_page_events()))
 
-    def disable_network_events(self):
-        """Disable CDP Network domain events."""
+    def disable_network_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Network events. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_network_events()))
 
-    def disable_dom_events(self):
-        """Disable CDP DOM domain events."""
+    def disable_dom_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable DOM events. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_dom_events()))
 
-    def disable_runtime_events(self):
-        """Disable CDP Runtime domain events."""
+    def disable_runtime_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Runtime events. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_runtime_events()))
 
-    def disable_intercept_file_chooser_dialog(self):
-        """Disable file chooser dialog interception."""
+    def disable_intercept_file_chooser_dialog(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable file chooser interception. Return None if the session is gone."""
         return mapping.from_impl(self._run(self._impl.disable_intercept_file_chooser_dialog()))
 
     @property

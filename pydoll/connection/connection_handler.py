@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from websockets.asyncio.client import connect as Connect
 
-    from pydoll.protocol.base import Command, T_CommandParams, T_CommandResponse
+    from pydoll.protocol.base import Command, EmptyResponse, T_CommandParams, T_CommandResponse
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +206,28 @@ class ConnectionHandler:
         await self._ensure_active_connection()
         for command in commands:
             self._crash_manager.check(command)
+
+    async def _disable_events(
+        self, command: Command[T_CommandParams, Response[EmptyResponse]]
+    ) -> Response[EmptyResponse] | None:
+        """Release a tab subscription without reconnecting just to turn it off."""
+        # An unrelated command may already be restoring this subscription.
+        # Wait for that session, but never hold the lock waiting for a CDP reply.
+        async with self._connection_lock:
+            self._check_attached()
+            if not self._is_connection_healthy():
+                self._domains_manager.record(command)
+                return None
+        self._crash_manager.check(command)
+        try:
+            return await self._send_command(command, timeout=60)
+        except WebSocketConnectionClosed:
+            # The session ended before acknowledging the disable. A fresh
+            # session starts with all domains off, so drop only this enable.
+            if self._is_connection_healthy():
+                raise
+            self._domains_manager.record(command)
+            return None
 
     async def _send_command(
         self, command: Command[T_CommandParams, T_CommandResponse], timeout: float

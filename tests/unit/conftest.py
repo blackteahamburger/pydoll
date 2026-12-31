@@ -79,6 +79,9 @@ class FakeConnection:
             raise self._failures[method]
         return {'id': self._command_id, 'result': self._results.get(method, {})}
 
+    async def _disable_events(self, command: dict) -> dict:
+        return await self.execute_command(command)
+
     async def execute_commands(self, commands: list[dict], timeout: int = 60) -> list[dict]:
         """Mirror ConnectionHandler.execute_commands: every command, in order."""
         return [await self.execute_command(command, timeout) for command in commands]

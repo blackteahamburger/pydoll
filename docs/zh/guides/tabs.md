@@ -206,6 +206,8 @@
 
 `tab.is_connected` 只检查本地连接和接收任务，不会打开连接或发送命令。第一次发送命令前或连接暂时中断时，它可能为假。要确认页面是否仍然存在，可以在 `await tab.browser.get_targets()` 的结果中查找 `tab.target_id`。
 
+即使连接已经断开，也可以调用 `await tab.disable_network_events()`。取消事件订阅的方法在连接正常时返回 CDP 响应，无连接时只在本地移除指定订阅并返回 `None`。下次发送命令时仍可恢复其他订阅。
+
 使用 `reason = await tab.wait_disconnected()` 等待当前连接断开。返回的 `WebSocketConnectionClosed` 异常可用于检查原因或直接抛出。没有活动连接时会立即返回。重连后需要重新等待。取消等待不会关闭连接。同步形式为 `reason = tab.wait_disconnected()`。
 
 ## 释放标签页对象并保留页面

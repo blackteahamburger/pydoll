@@ -206,6 +206,8 @@ A automação controla abas em segundo plano sem problema, mas algumas páginas 
 
 `tab.is_connected` verifica o socket local e a tarefa de leitura sem abrir uma conexão nem enviar comandos. O valor pode ser falso antes do primeiro comando ou após uma desconexão temporária. Para verificar se a página ainda existe, procure `tab.target_id` no resultado de `await tab.browser.get_targets()`.
 
+Você pode chamar `await tab.disable_network_events()` mesmo após o fechamento do socket. Os métodos que desativam eventos retornam a resposta do CDP quando a conexão está ativa. Sem uma sessão, eles retornam `None` e removem localmente apenas a inscrição solicitada. O próximo comando pode restaurar as outras inscrições.
+
 Use `reason = await tab.wait_disconnected()` para aguardar o encerramento da conexão atual. O método devolve uma exceção `WebSocketConnectionClosed` que você pode examinar ou lançar. Sem uma conexão ativa, o retorno é imediato. Uma reconexão exige uma nova espera. Cancelar a espera mantém a conexão aberta. Na API síncrona, use `reason = tab.wait_disconnected()`.
 
 ## Liberar a aba sem fechar a página

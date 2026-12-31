@@ -11,11 +11,13 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.mark.parametrize('pre_enabled', [False, True])
-@pytest.mark.parametrize('second', ['har', 'wait', 'chooser', 'request', 'turnstile', 'status'])
+@pytest.mark.parametrize(
+    'second', ['har', 'wait', 'chooser', 'request', 'turnstile', 'status', 'bundle']
+)
 async def test_an_earlier_exit_keeps_the_later_operation_listening(
     fake_tab, fake_conn, pre_enabled, second
 ):
-    page = second in {'chooser', 'turnstile'}
+    page = second in {'chooser', 'turnstile', 'bundle'}
     domain = 'Page' if page else 'Network'
     if pre_enabled:
         if page:
@@ -46,19 +48,24 @@ async def test_an_earlier_exit_keeps_the_later_operation_listening(
     task = asyncio.create_task(first())
     try:
         await asyncio.wait_for(entered.wait(), 1)
-        if second == 'request':
+        if second in {'request', 'bundle'}:
             send = fake_conn.execute_command
+            method = 'Runtime.evaluate' if second == 'request' else 'Page.getResourceTree'
 
             async def fetch(command, timeout=60):
-                if command['method'] == 'Runtime.evaluate':
+                if command['method'] == method:
                     await check_still_active()
                     raise LookupError('stop fetch')
                 return await send(command, timeout=timeout)
 
             fake_conn.execute_command = fetch
 
-            with pytest.raises(HTTPError, match='stop fetch'):
-                await fake_tab.request.get('https://example.test/')
+            if second == 'request':
+                with pytest.raises(HTTPError, match='stop fetch'):
+                    await fake_tab.request.get('https://example.test/')
+            else:
+                with pytest.raises(LookupError, match='stop fetch'):
+                    await fake_tab.save_bundle('example.zip')
         else:
             operation = {
                 'har': fake_tab.request.record(),

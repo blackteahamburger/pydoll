@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from typing import Any, Callable
 
 import pytest
 
 from pydoll.constants import PageLoadState
-from pydoll.exceptions import WaitTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandFailed, WaitTimeout, WebSocketConnectionClosed
 from pydoll.protocol.dom.methods import DomMethod
 from pydoll.protocol.inspector.events import InspectorEvent
 from pydoll.protocol.network.events import NetworkEvent
@@ -277,6 +278,115 @@ async def test_handle_dialog_sends_command_when_present(cdp_server, fake_tab):
     await fake_tab.handle_dialog(accept=True)
     sent = cdp_server.commands_for(PageMethod.HANDLE_JAVASCRIPT_DIALOG)[-1]
     assert sent['params']['accept'] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('domain', ['Page', 'Network', 'Fetch', 'Runtime', 'DOM'])
+async def test_disabling_a_lost_domain_never_reconnects_or_replays_it(
+    cdp_server, fake_tab, domain
+):
+    name = domain.lower()
+    other = 'Network' if domain == 'Page' else 'Page'
+    await getattr(fake_tab, f'enable_{other.lower()}_events')()
+    await getattr(fake_tab, f'enable_{name}_events')()
+    await cdp_server.drop_connections()
+    await asyncio.wait_for(fake_tab.wait_disconnected(), 2)
+
+    assert await getattr(fake_tab, f'disable_{name}_events')() is None
+    assert not getattr(fake_tab, f'{name}_events_enabled')
+    assert not fake_tab.is_connected
+    assert cdp_server.total_connections == 1
+    assert not cdp_server.commands_for(f'{domain}.disable')
+
+    await fake_tab.execute_command({'method': 'Page.getFrameTree'})
+    assert len(cdp_server.commands_for(f'{domain}.enable')) == 1
+    assert len(cdp_server.commands_for(f'{other}.enable')) == 2
+
+
+@pytest.mark.asyncio
+async def test_disabling_a_domain_while_its_session_ends(cdp_server, fake_tab):
+    await fake_tab.enable_network_events()
+    cdp_server.hang(NetworkMethod.DISABLE)
+    disable = asyncio.create_task(fake_tab.disable_network_events())
+    await _wait_until(lambda: cdp_server.commands_for(NetworkMethod.DISABLE))
+    await cdp_server.drop_connections()
+    assert await asyncio.wait_for(disable, 2) is None
+    assert not fake_tab.network_events_enabled
+    assert cdp_server.total_connections == 1
+
+    await fake_tab.enable_page_events()
+    assert len(cdp_server.commands_for(NetworkMethod.ENABLE)) == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_disable_does_not_report_success(cdp_server, fake_tab):
+    await fake_tab.enable_network_events()
+    cdp_server.hang(NetworkMethod.DISABLE)
+    disable = asyncio.create_task(fake_tab.disable_network_events())
+    await _wait_until(lambda: cdp_server.commands_for(NetworkMethod.DISABLE))
+    disable.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await disable
+    assert fake_tab.network_events_enabled
+    cdp_server.stop_hanging(NetworkMethod.DISABLE)
+    assert await fake_tab.disable_network_events() is not None
+    assert not fake_tab.network_events_enabled
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_disable_keeps_the_subscription(cdp_server, fake_tab):
+    await fake_tab.enable_network_events()
+    cdp_server.set_error(NetworkMethod.DISABLE, -32000, 'cannot disable')
+    with pytest.raises(CommandFailed, match='cannot disable'):
+        await fake_tab.disable_network_events()
+    assert fake_tab.network_events_enabled
+    await cdp_server.drop_connections()
+    await asyncio.wait_for(fake_tab.wait_disconnected(), 2)
+    await fake_tab.enable_page_events()
+    assert len(cdp_server.commands_for(NetworkMethod.ENABLE)) == 2
+
+
+@pytest.mark.asyncio
+async def test_disable_waits_for_a_reconnection_already_in_progress(cdp_server, fake_tab):
+    await fake_tab.enable_network_events()
+    await cdp_server.drop_connections()
+    await asyncio.wait_for(fake_tab.wait_disconnected(), 2)
+    cdp_server.hang(NetworkMethod.ENABLE)
+    other = asyncio.create_task(fake_tab.enable_page_events())
+    await _wait_until(lambda: len(cdp_server.commands_for(NetworkMethod.ENABLE)) == 2)
+    restore = cdp_server.commands_for(NetworkMethod.ENABLE)[-1]
+    disable = asyncio.create_task(fake_tab.disable_network_events())
+    await asyncio.sleep(0)
+    assert not cdp_server.commands_for(NetworkMethod.DISABLE)
+    await cdp_server.send_raw(json.dumps({'id': restore['id'], 'result': {}}))
+    _, response = await asyncio.wait_for(asyncio.gather(other, disable), 2)
+    assert response['id'] == cdp_server.commands_for(NetworkMethod.DISABLE)[0]['id']
+    assert fake_tab.page_events_enabled
+    assert not fake_tab.network_events_enabled
+    assert cdp_server.total_connections == 2
+
+
+@pytest.mark.asyncio
+async def test_file_chooser_cleanup_does_not_reopen_a_lost_tab(fake_tab, cdp_server):
+    async with fake_tab.expect_file_chooser('example.txt'):
+        await cdp_server.drop_connections()
+        await asyncio.wait_for(fake_tab.wait_disconnected(), 2)
+    assert not fake_tab.page_events_enabled
+    assert not fake_tab.intercept_file_chooser_dialog_enabled
+    assert cdp_server.total_connections == 1
+
+
+@pytest.mark.asyncio
+async def test_navigation_cleanup_does_not_reopen_a_lost_tab(fake_tab, cdp_server):
+    cdp_server.set_result(PageMethod.NAVIGATE, {'frameId': 'root', 'loaderId': 'document'})
+    visit = asyncio.create_task(fake_tab.go_to('https://example.test/', raise_for_status=True))
+    await _wait_until(lambda: cdp_server.commands_for(PageMethod.NAVIGATE))
+    await cdp_server.drop_connections()
+    with pytest.raises(WebSocketConnectionClosed):
+        await asyncio.wait_for(visit, 2)
+    assert not fake_tab.page_events_enabled
+    assert not fake_tab.network_events_enabled
+    assert cdp_server.total_connections == 1
 
 
 @pytest.mark.asyncio

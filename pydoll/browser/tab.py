@@ -98,7 +98,8 @@ from pydoll.utils.bundle import (
 if TYPE_CHECKING:
     from pydoll.browser.chromium.base import Browser
     from pydoll.extractor.model import ExtractionModel
-    from pydoll.protocol.base import EmptyResponse, Response
+    from pydoll.protocol.base import EmptyResponse
+    from pydoll.protocol.base import Response as CDPResponse
     from pydoll.protocol.dom.methods import (
         DescribeNodeResponse,
         GetDocumentResponse,
@@ -446,7 +447,7 @@ class Tab(FindElementsMixin):
             resource_type,
             request_stage,
         )
-        response: Response[EmptyResponse] = await self._execute_command(
+        response: CDPResponse[EmptyResponse] = await self._execute_command(
             FetchCommands.enable(
                 handle_auth_requests=handle_auth,
                 resource_type=resource_type,
@@ -486,50 +487,50 @@ class Tab(FindElementsMixin):
         logger.debug('File chooser interception enabled')
         return response
 
-    async def disable_fetch_events(self):
-        """Disable CDP Fetch domain and release paused requests."""
+    async def disable_fetch_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Release paused requests. Return None if the session is gone."""
         logger.debug('Disabling Fetch events')
-        response = await self._execute_command(FetchCommands.disable())
+        response = await self._connection_handler._disable_events(FetchCommands.disable())
         self._fetch_events_enabled = False
         logger.debug('Fetch events disabled')
         return response
 
-    async def disable_page_events(self):
-        """Disable CDP Page domain events."""
+    async def disable_page_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Page events. Return None if the session is gone."""
         logger.debug('Disabling Page events')
-        response = await self._execute_command(PageCommands.disable())
+        response = await self._connection_handler._disable_events(PageCommands.disable())
         self._page_events_enabled = False
         logger.debug('Page events disabled')
         return response
 
-    async def disable_network_events(self):
-        """Disable CDP Network domain events."""
+    async def disable_network_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Network events. Return None if the session is gone."""
         logger.debug('Disabling Network events')
-        response = await self._execute_command(NetworkCommands.disable())
+        response = await self._connection_handler._disable_events(NetworkCommands.disable())
         self._network_events_enabled = False
         logger.debug('Network events disabled')
         return response
 
-    async def disable_dom_events(self):
-        """Disable CDP DOM domain events."""
+    async def disable_dom_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable DOM events. Return None if the session is gone."""
         logger.debug('Disabling DOM events')
-        response = await self._execute_command(DomCommands.disable())
+        response = await self._connection_handler._disable_events(DomCommands.disable())
         self._dom_events_enabled = False
         logger.debug('DOM events disabled')
         return response
 
-    async def disable_runtime_events(self):
-        """Disable CDP Runtime domain events."""
+    async def disable_runtime_events(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable Runtime events. Return None if the session is gone."""
         logger.debug('Disabling Runtime events')
-        response = await self._execute_command(RuntimeCommands.disable())
+        response = await self._connection_handler._disable_events(RuntimeCommands.disable())
         self._runtime_events_enabled = False
         logger.debug('Runtime events disabled')
         return response
 
-    async def disable_intercept_file_chooser_dialog(self):
-        """Disable file chooser dialog interception."""
+    async def disable_intercept_file_chooser_dialog(self) -> CDPResponse[EmptyResponse] | None:
+        """Disable file chooser interception. Return None if the session is gone."""
         logger.info('Disabling file chooser interception')
-        response = await self._execute_command(
+        response = await self._connection_handler._disable_events(
             PageCommands.set_intercept_file_chooser_dialog(False)
         )
         self._intercept_file_chooser_dialog_enabled = False
@@ -1655,11 +1656,7 @@ class Tab(FindElementsMixin):
 
         logger.info('Saving page bundle: path=%s, inline=%s', path, inline_assets)
 
-        page_was_enabled = self.page_events_enabled
-        if not page_was_enabled:
-            await self.enable_page_events()
-
-        try:
+        async with self._event_domain('page'):
             tree_response: GetResourceTreeResponse = await self._execute_command(
                 PageCommands.get_resource_tree()
             )
@@ -1682,9 +1679,6 @@ class Tab(FindElementsMixin):
             async with aiofiles.open(path, 'wb') as f:
                 await f.write(buf.getvalue())
             logger.info('Page bundle saved to: %s', path)
-        finally:
-            if not page_was_enabled:
-                await self.disable_page_events()
 
     async def _fetch_document_html(self, frame_tree: FrameResourceTree) -> str:
         """Fetch the main document HTML from the frame tree."""
@@ -1991,7 +1985,7 @@ class Tab(FindElementsMixin):
             stack.push_async_callback(self.remove_callback, callback_id)
             try:
                 yield
-                if upload is None:
+                if upload is None and self.is_connected:
                     # Chrome can acknowledge a click before delivering its chooser
                     # event. Flush pending page messages before removing the listener.
                     await self._execute_command(PageCommands.get_frame_tree())
