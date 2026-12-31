@@ -49,6 +49,12 @@ O context manager espera o widget do Turnstile aparecer durante o bloqueio, clic
 
 Substitua a URL pelo site que você está automatizando. Não existe uma página pública e estável do Turnstile para apontar.
 
+## Interagir com o widget já presente na página de teste
+
+Use `await tab.click_cloudflare_turnstile(timeout=5)` no documento atual. Na API síncrona, use `tab.click_cloudflare_turnstile(timeout=5)`. A busca começa imediatamente. Um valor positivo limita o tempo em segundos. Zero faz uma única consulta.
+
+O método retorna `None` quando o clique termina e levanta `WaitTimeout` quando não encontra uma caixa disponível. Erros de conexão e cancelamento são propagados. Verifique a resposta da sua aplicação separadamente. Use páginas e chaves de teste para verificações automatizadas.
+
 ## Como ele encontra o checkbox
 
 O Pydoll detecta o Turnstile fazendo polling no shadow DOM da página em busca do widget do Cloudflare: ele procura o shadow root que hospeda `challenges.cloudflare.com`, entra no seu iframe cross-origin, encontra o shadow root interno e clica no checkbox assim que ele aparece. Você não configura um seletor, e não há delay de clique para ajustar.
@@ -71,10 +77,9 @@ Alguns sites renderizam o Turnstile depois do carregamento inicial. `time_to_wai
         await tab.go_to('https://a-site-behind-turnstile.com')
     ```
 
-`time_to_wait_captcha` é o único parâmetro de tempo. Se o widget nunca aparecer dentro dessa janela, a interação é ignorada.
+O gerenciador de contexto ignora a interação se o widget não aparecer dentro de `time_to_wait_captcha`. O método para a página atual lança `WaitTimeout` nesse caso.
 
-!!! note "Migrando de versões antigas"
-    `custom_selector` e `time_before_click` ainda existem nesses métodos, mas estão deprecados e são ignorados. A detecção agora é automática, então remova-os do código antigo.
+Ao migrar, remova os argumentos antigos `custom_selector` e `time_before_click`. O PyDoll detecta o widget automaticamente.
 
 ## O que determina se o clique é aceito
 

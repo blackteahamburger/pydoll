@@ -8,6 +8,7 @@ import json
 import logging
 import zipfile
 from contextlib import asynccontextmanager
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import (
@@ -23,6 +24,7 @@ from typing import (
 
 import aiofiles
 
+from pydoll import exceptions
 from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.browser.requests import Request
 from pydoll.browser.requests import Response as HTTPResponse
@@ -137,6 +139,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar('T', bound='ExtractionModel')
 
+_CLOUDFLARE_RETRYABLE_ERRORS = (exceptions.ElementException, exceptions.WaitElementTimeout)
 _CLOUDFLARE_CHALLENGE_DOMAIN = 'challenges.cloudflare.com'
 _CLOUDFLARE_IFRAME_SELECTOR = f'iframe[src*="{_CLOUDFLARE_CHALLENGE_DOMAIN}"]'
 _CLOUDFLARE_CHECKBOX_SELECTOR = 'input[type="checkbox"]'
@@ -602,7 +605,9 @@ class Tab(FindElementsMixin):
 
             await interval.wait()
 
-    async def _collect_all_shadow_roots(self, deep: bool) -> list[ShadowRoot]:
+    async def _collect_all_shadow_roots(
+        self, deep: bool, *, raise_connection_errors: bool = False
+    ) -> list[ShadowRoot]:
         """Collect shadow roots from the main document and optionally OOPIFs."""
         response: GetDocumentResponse = await self._execute_command(
             DomCommands.get_document(depth=-1, pierce=True)
@@ -611,6 +616,12 @@ class Tab(FindElementsMixin):
 
         shadow_root_entries: list[tuple[Node, int | None]] = []
         self._collect_shadow_roots_from_tree(root_node, shadow_root_entries)
+
+        # General discovery is best effort. A targeted wait must distinguish a
+        # lost connection from a document with no matching root.
+        ignored: tuple[type[Exception], ...] = (CommandFailed, KeyError)
+        if not raise_connection_errors:
+            ignored += (CommandExecutionTimeout, WebSocketConnectionClosed)
 
         shadow_roots: list[ShadowRoot] = []
         for shadow_data, host_backend_id in shadow_root_entries:
@@ -623,13 +634,13 @@ class Tab(FindElementsMixin):
                     DomCommands.resolve_node(backend_node_id=backend_node_id)
                 )
                 shadow_object_id = resolve_response['result']['object']['objectId']
-            except (CommandExecutionTimeout, CommandFailed, WebSocketConnectionClosed, KeyError):
+            except ignored:
                 logger.debug('Failed to resolve shadow root: backend_node_id=%s', backend_node_id)
                 continue
 
             try:
                 host_element = await self._resolve_shadow_host(host_backend_id)
-            except (CommandExecutionTimeout, CommandFailed, WebSocketConnectionClosed, KeyError):
+            except ignored:
                 logger.debug('Failed to resolve shadow host: backend_node_id=%s', host_backend_id)
                 host_element = None
             mode = ShadowRootType(shadow_data.get('shadowRootType', 'open'))
@@ -1947,6 +1958,50 @@ class Tab(FindElementsMixin):
                     await asyncio.gather(upload, return_exceptions=True)
                 raise
 
+    async def click_cloudflare_turnstile(self, timeout: float = 5) -> None:
+        """Click a Turnstile checkbox on the current page without waiting for a load event.
+
+        Returns when the browser completes the click. Check the application's
+        response separately. Raises ``WaitTimeout`` if no actionable checkbox is
+        found in time and ``ValueError`` for a negative or non-finite timeout.
+
+        Args:
+            timeout: Time budget in seconds. Zero makes one attempt without polling.
+        """
+        if not isfinite(timeout) or timeout < 0:
+            raise ValueError('timeout must be finite and non-negative')
+
+        last_error: Exception | None = None
+        stopped = False
+
+        async def click() -> bool:
+            nonlocal last_error
+            interval = PollInterval()
+            while True:
+                try:
+                    shadow_root = await self._find_cloudflare_shadow_root()
+                    if shadow_root is not None and not stopped:
+                        await self._click_cloudflare_checkbox(shadow_root)
+                        return True
+                except _CLOUDFLARE_RETRYABLE_ERRORS as error:
+                    last_error = error
+                if stopped or timeout == 0:
+                    return False
+                await interval.wait()
+
+        # Keep caller cancellation distinct from an expired deadline, even if
+        # the lookup finishes in the same loop iteration.
+        task = asyncio.create_task(click())
+        try:
+            done, _ = await asyncio.wait({task}, timeout=timeout or None)
+            if not done or not task.result():
+                raise WaitTimeout('No actionable Turnstile checkbox') from last_error
+        finally:
+            # A pending command can return its reply even after cancellation.
+            stopped = True
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     @asynccontextmanager
     async def expect_cloudflare_turnstile(
         self,
@@ -2269,8 +2324,9 @@ class Tab(FindElementsMixin):
         one whose ``inner_html`` references ``challenges.cloudflare.com``, or
         ``None`` when the challenge widget has not been injected yet.
         """
-        for shadow_root in await self.find_shadow_roots(deep=False):
-            with contextlib.suppress(Exception):
+        roots = await self._collect_all_shadow_roots(deep=False, raise_connection_errors=True)
+        for shadow_root in roots:
+            with contextlib.suppress(*_CLOUDFLARE_RETRYABLE_ERRORS):
                 if _CLOUDFLARE_CHALLENGE_DOMAIN in await shadow_root.inner_html():
                     return shadow_root
         return None
@@ -2284,8 +2340,7 @@ class Tab(FindElementsMixin):
         fast (``timeout=0``): any node captured here can go stale while
         Cloudflare re-renders the iframe, and polling locally on a stale node
         both wastes time and can let four sequential waits overrun the caller's
-        deadline. Failing fast lets ``_handle_cloudflare_turnstile`` restart the whole
-        traversal from the top on its next poll.
+        deadline. The next attempt starts from the current document.
         """
         iframe = await shadow_root.query(_CLOUDFLARE_IFRAME_SELECTOR, timeout=0)
         body = await iframe.find(tag_name='body', timeout=0)
@@ -2298,33 +2353,13 @@ class Tab(FindElementsMixin):
         event: dict,
         time_to_wait_captcha: float = 5,
     ) -> None:
-        """Locate the Cloudflare Turnstile checkbox through its shadow root and click it.
-
-        Polls for the challenge widget and clicks its checkbox, retrying the
-        whole traversal until *time_to_wait_captcha* elapses. Retrying is
-        required because Cloudflare injects the widget after the load event and
-        re-renders the challenge iframe during its proof-of-work, which
-        invalidates any node captured mid-traversal.
-        """
-        loop = asyncio.get_event_loop()
-        deadline = loop.time() + time_to_wait_captcha
-        last_error: Exception | None = None
-        while True:
-            try:
-                shadow_root = await self._find_cloudflare_shadow_root()
-                if shadow_root is not None:
-                    await self._click_cloudflare_checkbox(shadow_root)
-                    return
-            except Exception as exc:
-                last_error = exc
-                logger.debug('Cloudflare Turnstile handling attempt failed, retrying: %s', exc)
-
-            if loop.time() >= deadline:
-                break
-            await asyncio.sleep(0.5)
-
-        if last_error is not None:
-            logger.error(f'Error handling Cloudflare Turnstile: {last_error}')
+        """Keep the load-event handler best effort when the widget is optional."""
+        try:
+            await self.click_cloudflare_turnstile(timeout=time_to_wait_captcha)
+        except WaitTimeout:
+            pass
+        except Exception:
+            logger.exception('Error handling Cloudflare Turnstile')
 
 
 class DownloadHandle:

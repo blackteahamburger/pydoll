@@ -80,9 +80,11 @@ import io
 import shutil
 import zipfile
 from contextlib import asynccontextmanager
+from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, Literal, TypeVar, cast
 import aiofiles
+from pydoll import exceptions
 from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.commands import DomCommands, FetchCommands, NetworkCommands, PageCommands, RuntimeCommands, StorageCommands, TargetCommands
 from pydoll.constants import PageLoadState
@@ -1595,6 +1597,18 @@ class Tab(SyncBase):
             files: File path(s) for upload.
         """
         return mapping.from_impl(self._impl.expect_file_chooser(files=mapping.to_impl(files)))
+
+    def click_cloudflare_turnstile(self, timeout: float=5) -> None:
+        """Click a Turnstile checkbox on the current page without waiting for a load event.
+
+        Returns when the browser completes the click. Check the application's
+        response separately. Raises ``WaitTimeout`` if no actionable checkbox is
+        found in time and ``ValueError`` for a negative or non-finite timeout.
+
+        Args:
+            timeout: Time budget in seconds. Zero makes one attempt without polling.
+        """
+        self._run(self._impl.click_cloudflare_turnstile(timeout=mapping.to_impl(timeout)))
 
     def expect_cloudflare_turnstile(self, time_to_wait_captcha: float=5) -> AbstractContextManager[None]:
         """
