@@ -49,6 +49,12 @@ A tab is the object you drive: navigation, element finding, and everything on a 
 
 Pass a URL to `new_tab(url)` and the tab navigates there before returning. Call `new_tab()` with no argument for a blank tab you navigate later.
 
+## Check the HTTP status after navigation
+
+By default, `go_to()` lets you inspect an HTTP error page. Use `tab.go_to(url, raise_for_status=True)` in a sync script or `await tab.go_to(url, raise_for_status=True)` in an async script to raise `pydoll.exceptions.HTTPError` on a 4xx or 5xx response.
+
+The check uses the main document's final response after HTTP redirects. It ignores frames and subresources and sends no extra request. A fragment change within the same document has no new response to check. Network failures and load timeouts still raise `NavigationError` and `PageLoadTimeout`, respectively.
+
 ## Scrape several pages at once
 
 Give each page its own tab and load them at the same time, so their load times overlap instead of adding up: a thread pool in the sync API, where each thread blocks on its own tab, or `asyncio.gather` in the async API. Reuse the tab from `start()` as the first worker rather than leaving it idle.

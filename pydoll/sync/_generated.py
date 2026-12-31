@@ -1249,22 +1249,25 @@ class Tab(SyncBase):
         """
         self._run(self._impl.apply_fingerprint(fingerprint=mapping.to_impl(fingerprint), cross_origin_iframes=mapping.to_impl(cross_origin_iframes)))
 
-    def go_to(self, url: str, timeout: int=300):
+    def go_to(self, url: str, timeout: int=300, *, raise_for_status: bool=False) -> None:
         """
         Navigate to URL and wait for loading to complete.
 
         Args:
             url: Target URL to navigate to.
             timeout: Maximum seconds to wait for page load (default 300).
+            raise_for_status: Check the main document's HTTP status after redirects.
+                Defaults to False. Same-document navigations have no new response.
 
         On a tab whose renderer crashed, the navigation starts a new renderer
         first, so the tab recovers.
 
         Raises:
+            HTTPError: If the final HTTP response is 4xx or 5xx and the check is enabled.
             NavigationError: If the navigation fails (e.g., DNS error).
             PageLoadTimeout: If page doesn't finish loading within timeout.
         """
-        return mapping.from_impl(self._run(self._impl.go_to(url=mapping.to_impl(url), timeout=mapping.to_impl(timeout))))
+        self._run(self._impl.go_to(url=mapping.to_impl(url), timeout=mapping.to_impl(timeout), raise_for_status=mapping.to_impl(raise_for_status)))
 
     def wait_for_url(self, url: UrlPattern, timeout: float=30) -> str:
         """
