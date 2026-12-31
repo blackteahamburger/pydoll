@@ -17,7 +17,8 @@ def test_run_sync_uses_the_owner_loop_and_returns_raw_results(ci_chrome_options)
     with Chrome(options=ci_chrome_options) as browser:
         tab = browser.start()
         tab.go_to('data:text/html,<title>extension</title>')
-        result = assert_type(run_sync(extension(tab.impl), timeout=5), AsyncTab)
+        impl = assert_type(tab.impl, AsyncTab)
+        result = assert_type(run_sync(extension(impl), timeout=5), AsyncTab)
         assert result is tab.impl
 
 

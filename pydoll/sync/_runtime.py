@@ -26,6 +26,7 @@ import weakref
 from typing import Any, Awaitable, Callable, Generic, TypeVar
 
 T = TypeVar('T')
+ImplT = TypeVar('ImplT')
 
 logger = logging.getLogger(__name__)
 
@@ -367,10 +368,10 @@ class Mapping:
 mapping = Mapping()
 
 
-class SyncBase:
+class SyncBase(Generic[ImplT]):
     """Base of every generated facade: holds the implementation object."""
 
-    def __init__(self, impl: Any) -> None:
+    def __init__(self, impl: ImplT) -> None:
         self._impl = impl
         mapping._cache[id(impl)] = self
 
@@ -382,8 +383,8 @@ class SyncBase:
         return facade
 
     @property
-    def impl(self) -> Any:
-        """The underlying asynchronous object."""
+    def impl(self) -> ImplT:
+        """The underlying asynchronous object for extensions called via run_sync()."""
         return self._impl
 
     def _run(self, awaitable: Any) -> Any:
