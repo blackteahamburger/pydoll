@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from pydoll.protocol.dom.methods import (
         DescribeNodeResponse,
         GetDocumentResponse,
+        QuerySelectorAllResponse,
         ResolveNodeResponse,
     )
     from pydoll.protocol.fetch.types import AuthChallengeResponseType, HeaderEntry, RequestStage
@@ -614,6 +615,20 @@ class Tab(FindElementsMixin):
         )
         root_node = response.get('result', {}).get('root', {})
 
+        shadow_roots = await self._resolve_shadow_roots(
+            root_node, raise_connection_errors=raise_connection_errors
+        )
+        if deep:
+            oopif_roots = await self._collect_oopif_shadow_roots()
+            shadow_roots.extend(oopif_roots)
+
+        logger.debug('Found %s shadow roots', len(shadow_roots))
+        return shadow_roots
+
+    async def _resolve_shadow_roots(
+        self, root_node: Node, *, raise_connection_errors: bool
+    ) -> list[ShadowRoot]:
+        """Resolve the shadow roots of a document or a selected subtree."""
         shadow_root_entries: list[tuple[Node, int | None]] = []
         self._collect_shadow_roots_from_tree(root_node, shadow_root_entries)
 
@@ -653,11 +668,6 @@ class Tab(FindElementsMixin):
                 )
             )
 
-        if deep:
-            oopif_roots = await self._collect_oopif_shadow_roots()
-            shadow_roots.extend(oopif_roots)
-
-        logger.debug('Found %s shadow roots', len(shadow_roots))
         return shadow_roots
 
     async def _resolve_shadow_host(self, host_backend_id: int | None) -> WebElement | None:
@@ -1958,18 +1968,28 @@ class Tab(FindElementsMixin):
                     await asyncio.gather(upload, return_exceptions=True)
                 raise
 
-    async def click_cloudflare_turnstile(self, timeout: float = 5) -> None:
-        """Click a Turnstile checkbox on the current page without waiting for a load event.
-
-        Returns when the browser completes the click. Check the application's
-        response separately. Raises ``WaitTimeout`` if no actionable checkbox is
-        found in time and ``ValueError`` for a negative or non-finite timeout.
+    async def click_cloudflare_turnstile(
+        self, timeout: float = 5, *, widget_selector: str | None = None
+    ) -> None:
+        """Click one Turnstile checkbox on the current document.
 
         Args:
             timeout: Time budget in seconds. Zero makes one attempt without polling.
+            widget_selector: CSS selector for one widget container in the main
+                document. Omit it to use the first widget found on the page.
+                Each retry looks up the container again.
+
+        Raises:
+            WaitTimeout: No actionable checkbox was found within the budget.
+            ValueError: The timeout is negative or non-finite, or the selector
+                is invalid or ambiguous.
+
+        Check the application's response separately after the click completes.
         """
         if not isfinite(timeout) or timeout < 0:
             raise ValueError('timeout must be finite and non-negative')
+        if widget_selector is not None and not widget_selector.strip():
+            raise ValueError('widget_selector must be a non-empty CSS selector')
 
         last_error: Exception | None = None
         stopped = False
@@ -1979,7 +1999,7 @@ class Tab(FindElementsMixin):
             interval = PollInterval()
             while True:
                 try:
-                    shadow_root = await self._find_cloudflare_shadow_root()
+                    shadow_root = await self._find_cloudflare_shadow_root(widget_selector)
                     if shadow_root is not None and not stopped:
                         await self._click_cloudflare_checkbox(shadow_root)
                         return True
@@ -2006,39 +2026,54 @@ class Tab(FindElementsMixin):
     async def expect_cloudflare_turnstile(
         self,
         time_to_wait_captcha: float = 5,
+        *,
+        widget_selector: str | None = None,
     ) -> AsyncGenerator[None, None]:
-        """
-        Handle the Cloudflare Turnstile widget if it appears while the block runs.
+        """Handle the first page load in the block and finish all work before exit.
 
         Args:
-            time_to_wait_captcha: Timeout for captcha detection (default 5s).
+            time_to_wait_captcha: Seconds to allow for the interaction. On normal
+                exit, wait at most this long even if no page load ever arrives.
+            widget_selector: CSS selector for one widget container in the main
+                document. Omit it to use the first widget found on the page.
+
+        Raises:
+            ValueError: The selector is invalid or ambiguous.
         """
-        captcha_processed = asyncio.Event()
+        if widget_selector is not None and not widget_selector.strip():
+            raise ValueError('widget_selector must be a non-empty CSS selector')
 
-        async def handle_turnstile(_: dict):
-            try:
-                await self._handle_cloudflare_turnstile(
-                    _,
-                    time_to_wait_captcha=time_to_wait_captcha,
+        handler: asyncio.Task[None] | None = None
+        finished = asyncio.Event()
+
+        def on_load(event: dict) -> None:
+            nonlocal handler
+            if handler is None:
+                handler = asyncio.create_task(
+                    self._handle_cloudflare_turnstile(
+                        event,
+                        time_to_wait_captcha=time_to_wait_captcha,
+                        widget_selector=widget_selector,
+                    )
                 )
+                handler.add_done_callback(lambda _: finished.set())
+
+        async with contextlib.AsyncExitStack() as stack:
+            if not self.page_events_enabled:
+                await self.enable_page_events()
+                stack.push_async_callback(self.disable_page_events)
+            callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, on_load)
+            stack.push_async_callback(self.remove_callback, callback_id)
+            try:
+                yield
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(finished.wait(), timeout=time_to_wait_captcha)
+                if handler is not None and handler.done():
+                    handler.result()
             finally:
-                captcha_processed.set()
-
-        _before_page_events_enabled = self.page_events_enabled
-
-        if not _before_page_events_enabled:
-            await self.enable_page_events()
-
-        logger.info('Handling Cloudflare Turnstile if present')
-        callback_id = await self.on(PageEvent.LOAD_EVENT_FIRED, handle_turnstile)
-
-        try:
-            yield
-            await captcha_processed.wait()
-        finally:
-            await self._connection_handler.remove_callback(callback_id)
-            if not _before_page_events_enabled:
-                await self.disable_page_events()
+                if handler is not None:
+                    handler.cancel()
+                    await asyncio.gather(handler, return_exceptions=True)
 
     @asynccontextmanager
     async def expect_download(
@@ -2317,19 +2352,58 @@ class Tab(FindElementsMixin):
             raise disconnected.result()
         raise asyncio.TimeoutError()
 
-    async def _find_cloudflare_shadow_root(self) -> ShadowRoot | None:
-        """Return the Cloudflare Turnstile shadow root if currently present.
+    async def _turnstile_container(self, selector: str) -> Node | None:
+        """Read only the selected subtree, including nested shadow hosts."""
+        document: GetDocumentResponse = await self._execute_command(
+            DomCommands.get_document(depth=0)
+        )
+        root_id = document['result']['root']['nodeId']
+        try:
+            matches: QuerySelectorAllResponse = await self._execute_command(
+                DomCommands.query_selector_all(root_id, selector)
+            )
+        except CommandFailed as exc:
+            if 'DOM Error while querying' in str(exc):
+                raise ValueError('widget_selector must be a valid CSS selector') from exc
+            raise
+        ids = matches['result']['nodeIds']
+        if not ids:
+            return None
+        if len(ids) > 1:
+            raise ValueError('widget_selector matched multiple containers')
+        try:
+            description: DescribeNodeResponse = await self._execute_command(
+                DomCommands.describe_node(node_id=ids[0], depth=-1, pierce=True)
+            )
+        except CommandFailed as exc:
+            if 'Could not find node' in str(exc):
+                return None  # The container was replaced after the query.
+            raise
+        return description['result']['node']
 
-        Performs a single scan of the page's shadow roots and returns the first
-        one whose ``inner_html`` references ``challenges.cloudflare.com``, or
-        ``None`` when the challenge widget has not been injected yet.
-        """
-        roots = await self._collect_all_shadow_roots(deep=False, raise_connection_errors=True)
+    async def _find_cloudflare_shadow_root(
+        self, widget_selector: str | None = None
+    ) -> ShadowRoot | None:
+        """Find the first widget globally or require one in a selected container."""
+        if widget_selector is None:
+            roots = await self._collect_all_shadow_roots(deep=False, raise_connection_errors=True)
+        else:
+            container = await self._turnstile_container(widget_selector)
+            if container is None:
+                return None
+            roots = await self._resolve_shadow_roots(container, raise_connection_errors=True)
+
+        match = None
         for shadow_root in roots:
             with contextlib.suppress(*_CLOUDFLARE_RETRYABLE_ERRORS):
-                if _CLOUDFLARE_CHALLENGE_DOMAIN in await shadow_root.inner_html():
+                if _CLOUDFLARE_CHALLENGE_DOMAIN not in await shadow_root.inner_html():
+                    continue
+                if widget_selector is None:
                     return shadow_root
-        return None
+                if match is not None:
+                    raise ValueError('widget_selector contains multiple Turnstile widgets')
+                match = shadow_root
+        return match
 
     @staticmethod
     async def _click_cloudflare_checkbox(shadow_root: ShadowRoot) -> None:
@@ -2352,12 +2426,19 @@ class Tab(FindElementsMixin):
         self,
         event: dict,
         time_to_wait_captcha: float = 5,
+        *,
+        widget_selector: str | None = None,
     ) -> None:
         """Keep the load-event handler best effort when the widget is optional."""
         try:
-            await self.click_cloudflare_turnstile(timeout=time_to_wait_captcha)
+            await self.click_cloudflare_turnstile(
+                timeout=time_to_wait_captcha, widget_selector=widget_selector
+            )
         except WaitTimeout:
             pass
+        except ValueError:
+            # A selector error belongs to the caller, even for an optional widget.
+            raise
         except Exception:
             logger.exception('Error handling Cloudflare Turnstile')
 

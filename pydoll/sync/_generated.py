@@ -77,7 +77,6 @@ from pydoll.browser.options import Options
 import base64 as _b64
 import contextlib
 import io
-import shutil
 import zipfile
 from contextlib import asynccontextmanager
 from math import isfinite
@@ -105,7 +104,7 @@ from pydoll.utils import PollInterval, UrlPattern, decode_base64_to_bytes, has_r
 from pydoll.utils.bundle import build_asset_filename, collect_frame_resources, filter_fetchable_resources, inline_all_assets, rewrite_html_urls
 from pydoll.extractor.model import ExtractionModel
 from pydoll.protocol.base import EmptyResponse
-from pydoll.protocol.dom.methods import DescribeNodeResponse, GetDocumentResponse, ResolveNodeResponse
+from pydoll.protocol.dom.methods import DescribeNodeResponse, GetDocumentResponse, QuerySelectorAllResponse, ResolveNodeResponse
 from pydoll.protocol.fetch.types import AuthChallengeResponseType, HeaderEntry, RequestStage
 from pydoll.protocol.network.events import RequestWillBeSentEvent
 from pydoll.protocol.network.methods import GetCookiesResponse as NetworkGetCookiesResponse
@@ -1598,26 +1597,37 @@ class Tab(SyncBase):
         """
         return mapping.from_impl(self._impl.expect_file_chooser(files=mapping.to_impl(files)))
 
-    def click_cloudflare_turnstile(self, timeout: float=5) -> None:
-        """Click a Turnstile checkbox on the current page without waiting for a load event.
-
-        Returns when the browser completes the click. Check the application's
-        response separately. Raises ``WaitTimeout`` if no actionable checkbox is
-        found in time and ``ValueError`` for a negative or non-finite timeout.
+    def click_cloudflare_turnstile(self, timeout: float=5, *, widget_selector: str | None=None) -> None:
+        """Click one Turnstile checkbox on the current document.
 
         Args:
             timeout: Time budget in seconds. Zero makes one attempt without polling.
-        """
-        self._run(self._impl.click_cloudflare_turnstile(timeout=mapping.to_impl(timeout)))
+            widget_selector: CSS selector for one widget container in the main
+                document. Omit it to use the first widget found on the page.
+                Each retry looks up the container again.
 
-    def expect_cloudflare_turnstile(self, time_to_wait_captcha: float=5) -> AbstractContextManager[None]:
+        Raises:
+            WaitTimeout: No actionable checkbox was found within the budget.
+            ValueError: The timeout is negative or non-finite, or the selector
+                is invalid or ambiguous.
+
+        Check the application's response separately after the click completes.
         """
-        Handle the Cloudflare Turnstile widget if it appears while the block runs.
+        self._run(self._impl.click_cloudflare_turnstile(timeout=mapping.to_impl(timeout), widget_selector=mapping.to_impl(widget_selector)))
+
+    def expect_cloudflare_turnstile(self, time_to_wait_captcha: float=5, *, widget_selector: str | None=None) -> AbstractContextManager[None]:
+        """Handle the first page load in the block and finish all work before exit.
 
         Args:
-            time_to_wait_captcha: Timeout for captcha detection (default 5s).
+            time_to_wait_captcha: Seconds to allow for the interaction. On normal
+                exit, wait at most this long even if no page load ever arrives.
+            widget_selector: CSS selector for one widget container in the main
+                document. Omit it to use the first widget found on the page.
+
+        Raises:
+            ValueError: The selector is invalid or ambiguous.
         """
-        return mapping.from_impl(self._impl.expect_cloudflare_turnstile(time_to_wait_captcha=mapping.to_impl(time_to_wait_captcha)))
+        return mapping.from_impl(self._impl.expect_cloudflare_turnstile(time_to_wait_captcha=mapping.to_impl(time_to_wait_captcha), widget_selector=mapping.to_impl(widget_selector)))
 
     def expect_download(self, keep_file_at: str | Path | None=None, timeout: float | None=None) -> AbstractContextManager[DownloadHandle]:
         """
