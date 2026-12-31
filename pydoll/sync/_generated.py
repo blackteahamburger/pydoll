@@ -88,7 +88,7 @@ from pydoll.browser.fingerprint_applier import FingerprintApplier
 from pydoll.commands import DomCommands, NetworkCommands, PageCommands
 from pydoll.constants import PageLoadState
 from pydoll.elements.mixins import FindElementsMixin
-from pydoll.exceptions import CommandExecutionTimeout, DownloadCanceled, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandExecutionTimeout, DownloadCanceled, DownloadTimeout, InvalidFileExtension, InvalidResponse, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
 from pydoll.extractor.engine import ExtractionEngine
 from pydoll.interactions.iframe import IFrameContext
 from pydoll.protocol.browser.types import DownloadProgressState
@@ -117,7 +117,7 @@ from typing import Sequence, overload
 from pydoll.connection.connection_handler import ConnectionHandler
 from pydoll.constants import By, Scripts
 from pydoll.elements.utils import SelectorParser
-from pydoll.exceptions import ElementNotFound, InvalidResponse, ScriptException
+from pydoll.exceptions import ElementNotFound, ScriptException
 from pydoll.protocol.runtime.methods import CallFunctionOnParams, CallFunctionOnResponse, EvaluateParams, GetPropertiesResponse
 from pydoll.protocol.runtime.types import CallArgument
 from pydoll.elements.mixins.find_elements_mixin import FindElementsMixin

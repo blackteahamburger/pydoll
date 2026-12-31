@@ -49,6 +49,7 @@ from pydoll.exceptions import (
     DownloadCanceled,
     DownloadTimeout,
     InvalidFileExtension,
+    InvalidResponse,
     InvalidScriptWithElement,
     InvalidTabInitialization,
     MissingScreenshotPath,
@@ -389,17 +390,20 @@ class Tab(FindElementsMixin):
 
     async def current_url(self) -> str:
         """Get current page URL (reflects redirects and client-side navigation)."""
-        response: EvaluateResponse = await self._execute_command(
-            RuntimeCommands.evaluate('window.location.href')
-        )
-        return response['result']['result']['value']
+        return await self._evaluate_string('window.location.href')
 
     async def page_source(self) -> str:
         """Get complete HTML source of current page (live DOM state)."""
+        return await self._evaluate_string('document.documentElement.outerHTML')
+
+    async def _evaluate_string(self, expression: str) -> str:
         response: EvaluateResponse = await self._execute_command(
-            RuntimeCommands.evaluate('document.documentElement.outerHTML')
+            RuntimeCommands.evaluate(expression)
         )
-        return response['result']['result']['value']
+        value = response['result']['result'].get('value')
+        if not isinstance(value, str):
+            raise InvalidResponse(f'Expected a string from {expression}')
+        return value
 
     async def title(self) -> str:
         """Get current page title."""
@@ -684,7 +688,9 @@ class Tab(FindElementsMixin):
                 resolve_response: ResolveNodeResponse = await self._execute_command(
                     DomCommands.resolve_node(backend_node_id=backend_node_id)
                 )
-                shadow_object_id = resolve_response['result']['object']['objectId']
+                shadow_object_id = resolve_response['result']['object'].get('objectId')
+                if shadow_object_id is None:
+                    continue
             except ignored:
                 logger.debug('Failed to resolve shadow root: backend_node_id=%s', backend_node_id)
                 continue
@@ -714,7 +720,9 @@ class Tab(FindElementsMixin):
         host_response: ResolveNodeResponse = await self._execute_command(
             DomCommands.resolve_node(backend_node_id=host_backend_id)
         )
-        host_object_id = host_response['result']['object']['objectId']
+        host_object_id = host_response['result']['object'].get('objectId')
+        if host_object_id is None:
+            return None
         host_attrs = await self._get_object_attributes(object_id=host_object_id)
         return WebElement(
             host_object_id, self._connection_handler, attributes_list=host_attrs, mouse=self._mouse
@@ -815,7 +823,9 @@ class Tab(FindElementsMixin):
             resolve_response: ResolveNodeResponse = await browser_handler.execute_command(
                 resolve_command
             )
-            shadow_object_id = resolve_response['result']['object']['objectId']
+            shadow_object_id = resolve_response['result']['object'].get('objectId')
+            if shadow_object_id is None:
+                return None
         except (CommandExecutionTimeout, CommandFailed, WebSocketConnectionClosed, KeyError):
             logger.debug('Failed to resolve OOPIF shadow root: backend_node_id=%s', backend_node_id)
             return None
@@ -856,7 +866,9 @@ class Tab(FindElementsMixin):
             host_response: ResolveNodeResponse = await browser_handler.execute_command(
                 resolve_command
             )
-            host_object_id = host_response['result']['object']['objectId']
+            host_object_id = host_response['result']['object'].get('objectId')
+            if host_object_id is None:
+                return None
 
             describe_command = DomCommands.describe_node(object_id=host_object_id)
             describe_command['sessionId'] = session_id
@@ -958,7 +970,9 @@ class Tab(FindElementsMixin):
         logs = self._connection_handler.network_logs
         if filter:
             logs = [
-                log for log in logs if filter in log['params'].get('request', {}).get('url', '')
+                log
+                for log in logs
+                if 'params' in log and filter in log['params'].get('request', {}).get('url', '')
             ]
         logger.debug('Returning %s network logs (filtered=%s)', len(logs), bool(filter))
         return logs
@@ -1699,8 +1713,7 @@ class Tab(FindElementsMixin):
             return html
         except Exception:
             logger.debug('getResourceContent failed for document, falling back to JS')
-            response = await self.execute_script('return document.documentElement.outerHTML')
-            return cast(str, response['result']['result']['value'])
+            return await self.page_source()
 
     async def _fetch_bundle_assets(
         self,
@@ -1754,9 +1767,10 @@ class Tab(FindElementsMixin):
         Raises:
             NoDialogPresent: If no dialog is currently displayed.
         """
-        if not await self.has_dialog():
+        dialog = self._connection_handler.dialog
+        if not dialog or 'params' not in dialog:
             raise NoDialogPresent()
-        message = self._connection_handler.dialog['params']['message']
+        message = dialog['params']['message']
         logger.debug('Dialog message retrieved: %s', message)
         return message
 
