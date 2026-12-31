@@ -1,4 +1,5 @@
 from contextlib import suppress
+from typing import Any
 
 from pydoll.browser.interfaces import Options
 from pydoll.constants import DEFAULT_MAX_MESSAGE_SIZE, PageLoadState
@@ -182,7 +183,7 @@ class ChromiumOptions(Options):
             d = d.setdefault(key, {})
         d[path[-1]] = value
 
-    def _get_pref_path(self, path: list):
+    def _get_pref_path(self, path: list[str]) -> Any:
         """
         Safely gets a nested value from self._browser_preferences.
 
@@ -223,7 +224,7 @@ class ChromiumOptions(Options):
         self._set_pref_path(['intl', 'accept_languages'], languages)
 
     @property
-    def prompt_for_download(self) -> bool:
+    def prompt_for_download(self) -> bool | None:
         return self._get_pref_path(['download', 'prompt_for_download'])
 
     @prompt_for_download.setter
@@ -257,7 +258,7 @@ class ChromiumOptions(Options):
         )
 
     @property
-    def password_manager_enabled(self) -> bool:
+    def password_manager_enabled(self) -> bool | None:
         return self._get_pref_path(['profile', 'password_manager_enabled'])
 
     @password_manager_enabled.setter
@@ -325,18 +326,13 @@ class ChromiumOptions(Options):
         )
 
     @property
-    def open_pdf_externally(self) -> bool:
+    def open_pdf_externally(self) -> bool | None:
         return self._get_pref_path(['plugins', 'always_open_pdf_externally'])
 
     @open_pdf_externally.setter
     def open_pdf_externally(self, enabled: bool):
         """
-        Block or allow geolocation access.
-
-        Usage: Sets the 'profile.managed_default_content_settings.geolocation' preference.
-
-        Arguments:
-            block: If True, location access is blocked (value = 2); otherwise allowed (value = 1).
+        Choose whether to open PDFs externally instead of using the built-in viewer.
         """
         self._set_pref_path(['plugins', 'always_open_pdf_externally'], enabled)
 
