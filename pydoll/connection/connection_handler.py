@@ -675,11 +675,13 @@ class ConnectionHandler:
         self._ws_connection = None
         self._domains_manager.reset_session()
 
-    async def _resolve_ws_address(self):
+    async def _resolve_ws_address(self) -> str:
         """Determine correct WebSocket address based on page ID."""
         if self._ws_address:
             logger.debug('Using provided WebSocket address')
             return self._ws_address
+        if self._connection_port is None:
+            raise ConnectionFailed('Provide a ws_address or connection_port')
         if not self._page_id:
             resolved = await self._ws_address_resolver(self._connection_port)
             logger.debug('Resolved browser-level WebSocket address: %s', resolved)

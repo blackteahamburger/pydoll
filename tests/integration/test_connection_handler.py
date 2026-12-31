@@ -1377,3 +1377,14 @@ async def test_ping_reports_false_when_the_peer_never_answers_the_ping(cdp_serve
         assert asyncio.get_running_loop().time() - started < 2
     finally:
         await handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('page_id', [None, 'test'])
+async def test_connect_without_an_endpoint_is_rejected(page_id):
+    handler = ConnectionHandler(page_id=page_id)
+    try:
+        with pytest.raises(ConnectionFailed, match='connection_port'):
+            await handler.execute_command({'method': BrowserMethod.GET_VERSION})
+    finally:
+        await handler.close()
