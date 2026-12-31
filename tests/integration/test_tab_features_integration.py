@@ -129,3 +129,25 @@ class TestFindShadowRootsTimeout:
         await tab.go_to(_file_url('plain_text.html'))
         with pytest.raises(WaitElementTimeout):
             await tab.find_shadow_roots(timeout=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('already_enabled', [True, False])
+async def test_file_chooser_is_scoped_across_repeated_clicks(tab, tmp_path, already_enabled):
+    await tab.go_to(_file_url('web_element.html'))
+    file_input = await tab.find(id='file-input')
+    if already_enabled:
+        await tab.enable_page_events()
+        await tab.enable_intercept_file_chooser_dialog()
+
+    async with tab.expect_file_chooser(tmp_path / 'unused.txt'):
+        pass
+    for i in range(5):
+        upload = tmp_path / f'upload-{i}.txt'
+        upload.write_text('data')
+        async with tab.expect_file_chooser(upload):
+            await file_input.click()
+        value = await file_input.execute_script('return this.value', return_by_value=True)
+        assert value['result']['result']['value'].endswith(upload.name)
+        assert tab.intercept_file_chooser_dialog_enabled is already_enabled
+        assert tab.page_events_enabled is already_enabled

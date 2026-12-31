@@ -6,11 +6,10 @@ import contextlib
 import io
 import json
 import logging
-import shutil
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -44,6 +43,7 @@ from pydoll.elements.web_element import WebElement
 from pydoll.exceptions import (
     CommandExecutionTimeout,
     CommandFailed,
+    DownloadCanceled,
     DownloadTimeout,
     InvalidFileExtension,
     InvalidScriptWithElement,
@@ -96,10 +96,6 @@ if TYPE_CHECKING:
     from pydoll.browser.chromium.base import Browser
     from pydoll.extractor.model import ExtractionModel
     from pydoll.protocol.base import EmptyResponse, Response
-    from pydoll.protocol.browser.events import (
-        DownloadProgressEvent,
-        DownloadWillBeginEvent,
-    )
     from pydoll.protocol.dom.methods import (
         DescribeNodeResponse,
         GetDocumentResponse,
@@ -116,7 +112,11 @@ if TYPE_CHECKING:
         ErrorReason,
         RequestMethod,
     )
-    from pydoll.protocol.page.events import FileChooserOpenedEvent
+    from pydoll.protocol.page.events import (
+        DownloadProgressEvent,
+        DownloadWillBeginEvent,
+        FileChooserOpenedEvent,
+    )
     from pydoll.protocol.page.methods import (
         CaptureScreenshotResponse,
         GetNavigationHistoryResponse,
@@ -1878,40 +1878,40 @@ class Tab(FindElementsMixin):
             files: File path(s) for upload.
         """
 
-        async def event_handler(event: FileChooserOpenedEvent):
-            logger.info('File chooser opened; setting files')
-            file_list = [str(file) for file in files] if isinstance(files, list) else [str(files)]
-            await self._execute_command(
-                DomCommands.set_file_input_files(
-                    files=file_list,
-                    backend_node_id=event['params']['backendNodeId'],
+        paths = [str(file) for file in files] if isinstance(files, list) else [str(files)]
+        upload: asyncio.Task[Any] | None = None
+
+        def event_handler(event: FileChooserOpenedEvent) -> None:
+            nonlocal upload
+            if 'params' not in event or 'backendNodeId' not in event['params']:
+                return
+            if upload is None:
+                command = DomCommands.set_file_input_files(
+                    files=paths, backend_node_id=event['params']['backendNodeId']
                 )
-            )
-            logger.debug('Files set on input: %s', file_list)
+                upload = asyncio.create_task(self._execute_command(command))
 
-        if self.page_events_enabled is False:
-            _before_page_events_enabled = False
-            await self.enable_page_events()
-        else:
-            _before_page_events_enabled = True
+        async with self._event_domain('page'), contextlib.AsyncExitStack() as stack:
+            if not self.intercept_file_chooser_dialog_enabled:
+                stack.push_async_callback(self.disable_intercept_file_chooser_dialog)
+                await self.enable_intercept_file_chooser_dialog()
 
-        if self.intercept_file_chooser_dialog_enabled is False:
-            await self.enable_intercept_file_chooser_dialog()
-
-        logger.info('Waiting for file chooser to open')
-        await self.on(
-            PageEvent.FILE_CHOOSER_OPENED,
-            event_handler,
-            temporary=True,
-        )
-
-        yield
-
-        if self.intercept_file_chooser_dialog_enabled is True:
-            await self.disable_intercept_file_chooser_dialog()
-
-        if _before_page_events_enabled is False:
-            await self.disable_page_events()
+            # Stop listening before turning interception off, even on cancellation.
+            callback_id = await self.on(PageEvent.FILE_CHOOSER_OPENED, event_handler)
+            stack.push_async_callback(self.remove_callback, callback_id)
+            try:
+                yield
+                if upload is None:
+                    # Chrome can acknowledge a click before delivering its chooser
+                    # event. Flush pending page messages before removing the listener.
+                    await self._execute_command(PageCommands.get_frame_tree())
+                if upload is not None:
+                    await upload
+            except BaseException:
+                if upload is not None:
+                    upload.cancel()
+                    await asyncio.gather(upload, return_exceptions=True)
+                raise
 
     @asynccontextmanager
     async def expect_cloudflare_turnstile(
@@ -1971,124 +1971,70 @@ class Tab(FindElementsMixin):
 
         Yields:
             DownloadHandle: Handle to read the downloaded file (bytes/base64) and check its path.
+
+        Raises:
+            DownloadCanceled: The browser canceled the download.
+            DownloadTimeout: The download did not complete in time.
         """
         download_timeout = 60.0 if timeout is None else float(timeout)
 
-        cleanup_dir = False
-        if keep_file_at is None:
-            download_dir = mkdtemp(prefix='pydoll-download-')
-            cleanup_dir = True
-        else:
-            download_dir = str(Path(keep_file_at))
-            Path(download_dir).mkdir(parents=True, exist_ok=True)
+        async with contextlib.AsyncExitStack() as stack:
+            if keep_file_at is None:
+                download_dir = stack.enter_context(TemporaryDirectory(prefix='pydoll-download-'))
+            else:
+                download_dir = str(Path(keep_file_at))
+                Path(download_dir).mkdir(parents=True, exist_ok=True)
 
-        logger.info('Expecting download (dir=%s, timeout=%ss)', download_dir, download_timeout)
-        await self._browser.set_download_behavior(
-            behavior=DownloadBehavior.ALLOW,
-            download_path=download_dir,
-            browser_context_id=self._browser_context_id,
-        )
-
-        _page_events_was_enabled = True
-        if not self._page_events_enabled:
-            _page_events_was_enabled = False
-            await self.enable_page_events()
-
-        loop = asyncio.get_running_loop()
-        will_begin: asyncio.Future[bool] = loop.create_future()
-        done: asyncio.Future[bool] = loop.create_future()
-        state: dict[str, Any] = {
-            'guid': None,
-            'url': None,
-            'suggestedFilename': None,
-            'filePath': None,
-            'dir': download_dir,
-        }
-
-        async def on_will_begin(event: DownloadWillBeginEvent):
-            params = event['params']
-            state['guid'] = params['guid']
-            state['url'] = params['url']
-            state['suggestedFilename'] = params['suggestedFilename']
-            if not will_begin.done():
-                will_begin.set_result(True)
-            logger.info(
-                'Download will begin: url=%s, filename=%s', state['url'], state['suggestedFilename']
+            # Chrome may apply ALLOW even if the caller cancels before its reply.
+            stack.push_async_callback(
+                self._browser.set_download_behavior,
+                behavior=DownloadBehavior.DEFAULT,
+                browser_context_id=self._browser_context_id,
+            )
+            await self._browser.set_download_behavior(
+                behavior=DownloadBehavior.ALLOW,
+                download_path=download_dir,
+                browser_context_id=self._browser_context_id,
             )
 
-        async def on_progress(event: DownloadProgressEvent):
-            params = event['params']
-            guid = params['guid']
-            if (
-                state.get('guid')
-                and guid != state['guid']
-                or params['state'] != DownloadProgressState.COMPLETED
-            ):
-                return
-            file_path = params.get('filePath')
-            if not file_path:
-                file_path = str(Path(download_dir) / state['suggestedFilename'])
-            state['filePath'] = file_path
-            if not done.done():
-                done.set_result(True)
-            logger.info('Download completed: %s', file_path)
+            loop = asyncio.get_running_loop()
+            will_begin: asyncio.Future[bool] = loop.create_future()
+            done: asyncio.Future[bool] = loop.create_future()
+            stack.callback(will_begin.cancel)
+            stack.callback(done.cancel)
+            state: dict[str, Any] = {}
 
-        await self.on(
-            PageEvent.DOWNLOAD_WILL_BEGIN,
-            on_will_begin,
-            True,
-        )
-        cb_id_progress = await self.on(
-            PageEvent.DOWNLOAD_PROGRESS,
-            on_progress,
-            False,
-        )
+            def on_will_begin(event: DownloadWillBeginEvent) -> None:
+                if will_begin.done() or 'params' not in event:
+                    return
+                state.update(event['params'])
+                will_begin.set_result(True)
 
-        handle = DownloadHandle(
-            state=state,
-            will_begin_future=will_begin,
-            done_future=done,
-            timeout=download_timeout,
-        )
+            def on_progress(event: DownloadProgressEvent) -> None:
+                params = event.get('params')
+                if params is None or done.done() or params['guid'] != state.get('guid'):
+                    return
+                if params['state'] == DownloadProgressState.CANCELED:
+                    done.set_result(False)
+                elif params['state'] == DownloadProgressState.COMPLETED:
+                    state['filePath'] = params.get('filePath') or str(
+                        Path(download_dir) / Path(state['suggestedFilename']).name
+                    )
+                    done.set_result(True)
 
-        try:
+            await stack.enter_async_context(
+                self._listen_for_events(
+                    'page',
+                    (PageEvent.DOWNLOAD_WILL_BEGIN, on_will_begin),
+                    (PageEvent.DOWNLOAD_PROGRESS, on_progress),
+                )
+            )
+            handle = DownloadHandle(state, will_begin, done, download_timeout)
             yield handle
             try:
-                await asyncio.wait_for(done, timeout=download_timeout)
+                await handle.wait_finished()
             except asyncio.TimeoutError as exc:
                 raise DownloadTimeout() from exc
-        finally:
-            await self._cleanup_download_context(
-                cb_id_progress,
-                _page_events_was_enabled,
-                cleanup_dir,
-                state,
-                download_dir,
-            )
-
-    async def _cleanup_download_context(
-        self,
-        cb_id_progress: int,
-        page_events_was_enabled: bool,
-        cleanup_dir: bool,
-        state: dict[str, Any],
-        download_dir: str,
-    ) -> None:
-        await self.remove_callback(cb_id_progress)
-        await self._browser.set_download_behavior(
-            behavior=DownloadBehavior.DEFAULT,
-            browser_context_id=self._browser_context_id,
-        )
-
-        if cleanup_dir:
-            file_path = state['filePath']
-            if not file_path:
-                return
-            Path(file_path).unlink(missing_ok=True)
-            shutil.rmtree(download_dir, ignore_errors=True)
-
-        if not page_events_was_enabled:
-            await self.disable_page_events()
 
     async def on(self, event_name: str, callback: CDPCallback, temporary: bool = False) -> int:
         """
@@ -2367,10 +2313,16 @@ class DownloadHandle:
         return self._state.get('filePath')
 
     async def wait_started(self, timeout: float | None = None) -> None:
-        await asyncio.wait_for(self._will_begin_future, timeout=timeout or self._timeout)
+        await _wait_for_event(
+            self._will_begin_future, self._timeout if timeout is None else timeout
+        )
 
     async def wait_finished(self, timeout: float | None = None) -> None:
-        await asyncio.wait_for(self._done_future, timeout=timeout or self._timeout)
+        completed = await _wait_for_event(
+            self._done_future, self._timeout if timeout is None else timeout
+        )
+        if not completed:
+            raise DownloadCanceled()
 
     async def read_bytes(self) -> bytes:
         await self.wait_finished()
@@ -2388,13 +2340,15 @@ _EventResult = TypeVar('_EventResult')
 
 
 async def _wait_for_event(
-    future: asyncio.Future[_EventResult], timeout: float, message: str
+    future: asyncio.Future[_EventResult], timeout: float, message: str | None = None
 ) -> _EventResult:
     # wait_for can lose cancellation when an event arrives in the same loop
-    # turn on Python 3.10 and 3.11.
+    # turn on Python 3.10 and 3.11. A timeout must also leave other waiters alone.
     if not future.done() and timeout > 0:
         await asyncio.wait({future}, timeout=timeout)
     if not future.done():
+        if message is None:
+            raise asyncio.TimeoutError
         raise WaitTimeout(message)
     return future.result()
 
