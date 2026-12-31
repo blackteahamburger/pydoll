@@ -104,7 +104,8 @@ from pydoll.playwright._remote_values import parse_remote_value
 from pydoll.playwright._selectors import get_by_alt_text_selector, get_by_label_selector, get_by_placeholder_selector, get_by_role_selector, get_by_test_id_selector, get_by_text_selector, get_by_title_selector, split_by_frame
 from pydoll.playwright._serialization import call_arguments, evaluate_source
 from pydoll.protocol.runtime.types import CallArgument
-from typing import Pattern, TypedDict
+from typing import Pattern
+from typing_extensions import NotRequired, TypedDict
 from pydoll.playwright._selectors import ENTER_FRAME, with_has, with_has_not, with_has_not_text, with_has_text, with_visible
 from pydoll.playwright._locator import SelectOption
 from pydoll.playwright._actions import fixed_resolver
@@ -898,7 +899,7 @@ class Frame(SyncBase):
     def select_option(self, selector: str, value: Any=None, strict: bool | None=None, **kwargs: Any) -> list[str]:
         return mapping.from_impl(self._run(self._impl.select_option(selector=mapping.to_impl(selector), value=mapping.to_impl(value), strict=mapping.to_impl(strict), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()})))
 
-    def set_input_files(self, selector: str, files: str | Path | FilePayload | Sequence[Any], strict: bool | None=None, **kwargs: Any) -> None:
+    def set_input_files(self, selector: str, files: str | Path | FilePayload | Sequence[str | Path | FilePayload], strict: bool | None=None, **kwargs: Any) -> None:
         self._run(self._impl.set_input_files(selector=mapping.to_impl(selector), files=mapping.to_impl(files), strict=mapping.to_impl(strict), **{kwarg: mapping.to_impl(kwarg_value) for kwarg, kwarg_value in kwargs.items()}))
 
     def dispatch_event(self, selector: str, type: str, event_init: dict[str, Any] | None=None, strict: bool | None=None, **kwargs: Any) -> None:
@@ -1092,7 +1093,7 @@ class Locator(SyncBase):
     def select_text(self, force: bool | None=None, timeout: float | None=None) -> None:
         self._run(self._impl.select_text(force=mapping.to_impl(force), timeout=mapping.to_impl(timeout)))
 
-    def set_input_files(self, files: str | Path | FilePayload | Sequence[str | Path] | Sequence[FilePayload], timeout: float | None=None, no_wait_after: bool | None=None) -> None:
+    def set_input_files(self, files: str | Path | FilePayload | Sequence[str | Path | FilePayload], timeout: float | None=None, no_wait_after: bool | None=None) -> None:
         self._run(self._impl.set_input_files(files=mapping.to_impl(files), timeout=mapping.to_impl(timeout), no_wait_after=mapping.to_impl(no_wait_after)))
 
     def dispatch_event(self, type: str, event_init: dict[str, Any] | None=None, timeout: float | None=None) -> None:
@@ -1322,7 +1323,7 @@ class ElementHandle(SyncBase):
     def select_text(self, timeout: float | None=None, force: bool | None=None) -> None:
         self._run(self._impl.select_text(timeout=mapping.to_impl(timeout), force=mapping.to_impl(force)))
 
-    def set_input_files(self, files: str | Path | FilePayload | Sequence[str | Path] | Sequence[FilePayload], timeout: float | None=None) -> None:
+    def set_input_files(self, files: str | Path | FilePayload | Sequence[str | Path | FilePayload], timeout: float | None=None) -> None:
         self._run(self._impl.set_input_files(files=mapping.to_impl(files), timeout=mapping.to_impl(timeout)))
 
     def focus(self) -> None:

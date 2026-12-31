@@ -6,11 +6,11 @@ key-description logic in ``input.ts``: a key can be named by its ``code``
 or by a shifted character (``A``, ``!``). Modifiers combine with ``+``.
 """
 
-from __future__ import annotations
-
 import sys
 from dataclasses import dataclass
-from typing import TypedDict, cast
+from typing import cast
+
+from typing_extensions import Required, TypedDict
 
 from pydoll.playwright._errors import Error
 from pydoll.protocol.input.types import KeyLocation, KeyModifier
@@ -33,8 +33,8 @@ KEYPAD_LOCATION = 3
 class _KeyDefinition(TypedDict, total=False):
     """One row of Playwright's US keyboard layout."""
 
-    key: str
-    keyCode: int
+    key: Required[str]
+    keyCode: Required[int]
     keyCodeWithoutLocation: int
     location: int
     text: str
@@ -277,7 +277,7 @@ def describe_key(name: str, shift_pressed: bool) -> KeyDescription:
             return KeyDescription(name, 0, 0, '', name, 0)
         raise Error(f'Unknown key: "{name}"')
     if shift_pressed and not description.shifted:
-        layout = _LAYOUT.get(description.code, _KeyDefinition())
+        layout = _LAYOUT[description.code]
         shift_key = layout.get('shiftKey')
         if shift_key is not None:
             return KeyDescription(
