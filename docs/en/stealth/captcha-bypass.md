@@ -55,9 +55,19 @@ Use `await tab.click_cloudflare_turnstile(timeout=5)` on the current document. I
 
 The method returns `None` when the click completes and raises `WaitTimeout` when no actionable checkbox appears. Connection failures and cancellation propagate to the caller. Check your own application's response separately. Use test pages and test keys for automated checks.
 
-## How it finds the checkbox
+## Choose one widget on a test page
 
-Pydoll detects Turnstile by polling the page's shadow DOM for the Cloudflare widget: it looks for the shadow root that hosts `challenges.cloudflare.com`, steps into its cross-origin iframe, finds the inner shadow root, and clicks the checkbox as soon as it appears. You don't configure a selector, and there is no click delay to tune.
+By default, PyDoll uses the first matching widget. To choose a particular one, pass
+a CSS selector for its container in the main document. For example, use
+`widget_selector='#download .cf-turnstile'` with either
+`click_cloudflare_turnstile()` or `expect_cloudflare_turnstile()`. Both the
+sync and async APIs accept this keyword. The selector identifies the widget container.
+The hidden response input serves a different purpose.
+
+PyDoll looks up the container again on each attempt. A missing container never
+causes a click elsewhere. An invalid selector, multiple matching containers or
+several widgets inside the selected container raise `ValueError`. The context
+manager handles the first load and stops its work before the tab can be reused.
 
 ## Give the widget time to appear
 
