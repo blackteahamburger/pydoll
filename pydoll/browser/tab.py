@@ -2235,8 +2235,8 @@ class Tab(FindElementsMixin):
             event_name, BackgroundCallback(callback), temporary
         )
 
-    async def remove_callback(self, callback_id: int):
-        """Remove callback from tab."""
+    async def remove_callback(self, callback_id: int) -> bool:
+        """Remove a tab callback. Return False if it was already absent."""
         logger.debug('Removing callback from tab: id=%s', callback_id)
         return await self._connection_handler.remove_callback(callback_id)
 

@@ -29,21 +29,22 @@ async def test_register_returns_incrementing_ids():
     assert manager.register_callback('B', lambda event: None) == 2
 
 
-@pytest.mark.asyncio
-async def test_remove_callback_reports_whether_it_existed():
+def test_remove_callback_reports_whether_it_existed(caplog):
     manager = EventsManager()
     callback_id = manager.register_callback('A', lambda event: None)
     assert manager.remove_callback(callback_id) is True
     assert manager.remove_callback(callback_id) is False
+    assert 'not found' not in caplog.text
     assert manager.remove_callback(999) is False
+    assert 'Callback ID 999 not found' in caplog.text
 
 
-@pytest.mark.asyncio
-async def test_clear_callbacks_removes_all():
+def test_clear_callbacks_removes_all(caplog):
     manager = EventsManager()
     callback_id = manager.register_callback('A', lambda event: None)
     manager.clear_callbacks()
     assert manager.remove_callback(callback_id) is False
+    assert 'not found' not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,7 @@ async def test_process_event_awaits_async_callback():
 
 
 @pytest.mark.asyncio
-async def test_temporary_callback_runs_once_then_is_removed():
+async def test_temporary_callback_runs_once_then_is_removed(caplog):
     manager = EventsManager()
     received = []
     callback_id = manager.register_callback('X', received.append, temporary=True)
@@ -78,6 +79,7 @@ async def test_temporary_callback_runs_once_then_is_removed():
     await manager.process_event({'method': 'X', 'params': {}})
     assert len(received) == 1
     assert manager.remove_callback(callback_id) is False
+    assert 'not found' not in caplog.text
 
 
 @pytest.mark.asyncio

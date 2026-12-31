@@ -814,8 +814,8 @@ class Browser(ABC):  # noqa: PLR0904
             event_name, BackgroundCallback(callback), temporary
         )
 
-    async def remove_callback(self, callback_id: int):
-        """Remove callback from browser."""
+    async def remove_callback(self, callback_id: int) -> bool:
+        """Remove a browser callback. Return False if it was already absent."""
         logger.debug('Removing callback: id=%s', callback_id)
         return await self._connection_handler.remove_callback(callback_id)
 

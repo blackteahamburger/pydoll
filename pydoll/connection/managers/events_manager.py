@@ -150,9 +150,11 @@ class EventsManager:
         return self._callback_id
 
     def remove_callback(self, callback_id: int) -> bool:
-        """Remove callback by ID."""
+        """Return whether the callback was still registered."""
         if callback_id not in self._event_callbacks:
-            logger.warning(f'Callback ID {callback_id} not found')
+            # A one-shot listener or a closing tab can remove it before cleanup.
+            if not isinstance(callback_id, int) or not 1 <= callback_id <= self._callback_id:
+                logger.warning('Callback ID %s not found', callback_id)
             return False
 
         del self._event_callbacks[callback_id]

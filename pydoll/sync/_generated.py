@@ -450,8 +450,8 @@ class Chrome(SyncBase[_ChromeImpl]):
         """
         return mapping.from_impl(self._run(self._impl.on(event_name=mapping.to_impl(event_name), callback=mapping.wrap_cdp_callback(callback), temporary=mapping.to_impl(temporary))))
 
-    def remove_callback(self, callback_id: int):
-        """Remove callback from browser."""
+    def remove_callback(self, callback_id: int) -> bool:
+        """Remove a browser callback. Return False if it was already absent."""
         return mapping.from_impl(self._run(self._impl.remove_callback(callback_id=mapping.to_impl(callback_id))))
 
     def enable_fetch_events(self, handle_auth_requests: bool=False, resource_type: ResourceType | None=None):
@@ -807,8 +807,8 @@ class Edge(SyncBase[_EdgeImpl]):
         """
         return mapping.from_impl(self._run(self._impl.on(event_name=mapping.to_impl(event_name), callback=mapping.wrap_cdp_callback(callback), temporary=mapping.to_impl(temporary))))
 
-    def remove_callback(self, callback_id: int):
-        """Remove callback from browser."""
+    def remove_callback(self, callback_id: int) -> bool:
+        """Remove a browser callback. Return False if it was already absent."""
         return mapping.from_impl(self._run(self._impl.remove_callback(callback_id=mapping.to_impl(callback_id))))
 
     def enable_fetch_events(self, handle_auth_requests: bool=False, resource_type: ResourceType | None=None):
@@ -1676,8 +1676,8 @@ class Tab(SyncBase[_TabImpl]):
         """
         return mapping.from_impl(self._run(self._impl.on(event_name=mapping.to_impl(event_name), callback=mapping.wrap_cdp_callback(callback), temporary=mapping.to_impl(temporary))))
 
-    def remove_callback(self, callback_id: int):
-        """Remove callback from tab."""
+    def remove_callback(self, callback_id: int) -> bool:
+        """Remove a tab callback. Return False if it was already absent."""
         return mapping.from_impl(self._run(self._impl.remove_callback(callback_id=mapping.to_impl(callback_id))))
 
     def clear_callbacks(self) -> None:
