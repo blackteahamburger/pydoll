@@ -45,7 +45,7 @@ import tempfile
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 from pydoll.browser.managers import BrowserProcessManager, ProxyManager, TempDirectoryManager
 from pydoll.commands import BrowserCommands, EmulationCommands, FetchCommands, RuntimeCommands, StorageCommands, TargetCommands
@@ -81,103 +81,79 @@ import zipfile
 from contextlib import asynccontextmanager
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, Literal, TypeVar, cast
+from typing import AsyncGenerator, Literal, TypeVar, cast
 import aiofiles
 from pydoll import exceptions
 from pydoll.browser.fingerprint_applier import FingerprintApplier
-from pydoll.commands import DomCommands, FetchCommands, NetworkCommands, PageCommands, RuntimeCommands, StorageCommands, TargetCommands
+from pydoll.commands import DomCommands, NetworkCommands, PageCommands
 from pydoll.constants import PageLoadState
 from pydoll.elements.mixins import FindElementsMixin
-from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, DownloadCanceled, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
+from pydoll.exceptions import CommandExecutionTimeout, DownloadCanceled, DownloadTimeout, InvalidFileExtension, InvalidScriptWithElement, InvalidTabInitialization, MissingScreenshotPath, NavigationError, NetworkEventsNotEnabled, NoDialogPresent, PageLoadTimeout, ScriptEvaluationError, TargetCrashed, TopLevelTargetRequired, WaitElementTimeout, WaitTimeout, WebSocketConnectionClosed
 from pydoll.extractor.engine import ExtractionEngine
 from pydoll.interactions.iframe import IFrameContext
-from pydoll.protocol.browser.types import DownloadBehavior, DownloadProgressState
+from pydoll.protocol.browser.types import DownloadProgressState
 from pydoll.protocol.dom.types import Node, ShadowRootType
 from pydoll.protocol.inspector.events import InspectorEvent
 from pydoll.protocol.network.events import NetworkEvent
-from pydoll.protocol.network.types import ResourceType
 from pydoll.protocol.page.events import PageEvent
 from pydoll.protocol.page.types import FrameResourceTree, ScreenshotFormat
 from pydoll.protocol.runtime.methods import EvaluateResponse, SerializationOptions
 from pydoll.protocol.runtime.types import ExceptionDetails, RemoteObject
-from pydoll.utils import PollInterval, UrlPattern, decode_base64_to_bytes, has_return_outside_function, url_matcher
+from pydoll.utils import UrlPattern, decode_base64_to_bytes, has_return_outside_function, url_matcher
 from pydoll.utils.bundle import build_asset_filename, collect_frame_resources, filter_fetchable_resources, inline_all_assets, rewrite_html_urls
 from pydoll.extractor.model import ExtractionModel
-from pydoll.protocol.base import EmptyResponse
 from pydoll.protocol.dom.methods import DescribeNodeResponse, GetDocumentResponse, QuerySelectorAllResponse, ResolveNodeResponse
-from pydoll.protocol.fetch.types import AuthChallengeResponseType, HeaderEntry, RequestStage
+from pydoll.protocol.fetch.types import RequestStage
 from pydoll.protocol.network.events import RequestWillBeSentEvent
 from pydoll.protocol.network.methods import GetCookiesResponse as NetworkGetCookiesResponse
 from pydoll.protocol.network.methods import GetResponseBodyResponse
-from pydoll.protocol.network.types import Cookie, CookieParam, ErrorReason, RequestMethod
 from pydoll.protocol.page.events import DownloadProgressEvent, DownloadWillBeginEvent, FileChooserOpenedEvent
 from pydoll.protocol.page.methods import CaptureScreenshotResponse, GetNavigationHistoryResponse, GetResourceContentResponse, GetResourceTreeResponse, NavigateResponse, PrintToPDFResponse
-from pydoll.protocol.runtime.methods import EvaluateResponse
-from pydoll.protocol.target.methods import AttachToTargetResponse, GetTargetsResponse
+from pydoll.protocol.target.methods import AttachToTargetResponse
 T = TypeVar('T', bound='ExtractionModel')
 _EventResult = TypeVar('_EventResult')
-from typing import TYPE_CHECKING, Sequence, cast, overload
-from pydoll.commands import DomCommands, RuntimeCommands
+from typing import Sequence, overload
 from pydoll.connection.connection_handler import ConnectionHandler
 from pydoll.constants import By, Scripts
 from pydoll.elements.utils import SelectorParser
-from pydoll.exceptions import CommandFailed, ElementNotFound, ScriptException, WaitElementTimeout
-from pydoll.utils import PollInterval
-from typing import Literal
-from pydoll.protocol.base import Command, T_CommandParams, T_CommandResponse
-from pydoll.protocol.dom.methods import DescribeNodeResponse
-from pydoll.protocol.dom.types import Node
-from pydoll.protocol.runtime.methods import CallFunctionOnParams, CallFunctionOnResponse, EvaluateParams, EvaluateResponse, GetPropertiesResponse
+from pydoll.exceptions import ElementNotFound, ScriptException
+from pydoll.protocol.runtime.methods import CallFunctionOnParams, CallFunctionOnResponse, EvaluateParams, GetPropertiesResponse
 from pydoll.protocol.runtime.types import CallArgument
 from pydoll.elements.mixins.find_elements_mixin import FindElementsMixin
-from pydoll.commands import DomCommands, InputCommands, PageCommands, RuntimeCommands
-from pydoll.constants import PRESSED_POINTER_FORCE, Scripts
-from pydoll.exceptions import CommandExecutionTimeout, CommandFailed, ElementNotAFileInput, ElementNotFound, ElementNotInteractable, ElementNotVisible, InvalidFileExtension, InvalidIFrame, MissingScreenshotPath, ShadowRootNotFound, WaitElementTimeout, WebSocketConnectionClosed
-from pydoll.interactions.iframe import IFrameContext, IFrameContextResolver
-from pydoll.protocol.dom.types import Rect, ShadowRootType
+from pydoll.commands import InputCommands
+from pydoll.constants import PRESSED_POINTER_FORCE
+from pydoll.exceptions import ElementNotAFileInput, ElementNotInteractable, ElementNotVisible, InvalidIFrame, ShadowRootNotFound
+from pydoll.interactions.iframe import IFrameContextResolver
+from pydoll.protocol.dom.types import Rect
 from pydoll.protocol.input.types import MOUSE_BUTTON_MASK, MouseButton, MouseEventType
-from pydoll.protocol.page.types import ScreenshotFormat, Viewport
-from pydoll.protocol.runtime.methods import CallFunctionOnResponse, EvaluateResponse, GetPropertiesResponse, SerializationOptions
-from pydoll.utils import PollInterval, decode_base64_to_bytes, extract_text_from_html, is_script_already_function
-from pydoll.protocol.dom.methods import DescribeNodeResponse, GetBoxModelResponse, GetOuterHTMLResponse, ResolveNodeResponse
+from pydoll.protocol.page.types import Viewport
+from pydoll.utils import extract_text_from_html, is_script_already_function
+from pydoll.protocol.dom.methods import GetBoxModelResponse, GetOuterHTMLResponse
 from pydoll.protocol.dom.types import Quad
-from pydoll.protocol.page.methods import CaptureScreenshotResponse
-from pydoll.protocol.runtime.methods import GetPropertiesResponse
-from pydoll.commands import DomCommands
-from pydoll.protocol.dom.types import ShadowRootType
-from pydoll.protocol.dom.methods import GetOuterHTMLResponse
 import random
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol, cast
-from pydoll.commands import InputCommands
+from typing import Protocol
 from pydoll.constants import CHAR_TO_KEY_INFO, DEFAULT_TYPO_PROBABILITY, QWERTY_NEIGHBORS, Key, TypoType
 from pydoll.protocol.input.types import KeyEventType, KeyModifier
-from pydoll.protocol.base import Command
 from pydoll.interactions.keyboard import CommandExecutor
 from pydoll.interactions.keyboard import TypoResult
 from pydoll.interactions.keyboard import TimingConfig
 from pydoll.interactions.keyboard import TypoConfig
-from pydoll.commands import InputCommands, RuntimeCommands
-from pydoll.constants import PRESSED_POINTER_FORCE
 from pydoll.interactions.utils import bezier_2d, fitts_duration, minimum_jerk, random_control_points
 from pydoll.interactions.mouse import MouseTimingConfig
-from pydoll.constants import Scripts, ScrollPosition
+from pydoll.constants import ScrollPosition
 from pydoll.interactions.utils import CubicBezier
-from pydoll.protocol.input.types import MouseEventType
 from pydoll.interactions.scroll import ScrollTimingConfig
 import json as jsonlib
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from uuid import uuid4
 from pydoll.browser.requests.har_recorder import HarCapture, HarRecorder
 from pydoll.commands.runtime_commands import RuntimeCommands
-from pydoll.constants import Scripts
 from pydoll.exceptions import HTTPError
-from pydoll.protocol.network.events import NetworkEvent, RequestWillBeSentEvent, RequestWillBeSentExtraInfoEvent, ResponseReceivedEvent, ResponseReceivedExtraInfoEvent
-from pydoll.protocol.network.types import CookieParam, Headers, ResourceType
+from pydoll.protocol.network.events import RequestWillBeSentExtraInfoEvent, ResponseReceivedEvent, ResponseReceivedExtraInfoEvent
+from pydoll.protocol.network.types import Headers
 from pydoll.browser.requests.request import _RequestCapture
-from pydoll.protocol.network.types import CookieParam
 
 
 

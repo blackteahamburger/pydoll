@@ -388,6 +388,13 @@ def _returns(node: ast.FunctionDef | ast.AsyncFunctionDef, method: Method, namin
     if node.returns is None:
         return ''
     returns = node.returns
+    if (
+        isinstance(returns, ast.Subscript)
+        and isinstance(returns.value, ast.Name)
+        and returns.value.id == 'EventContextManager'
+    ):
+        item = naming.rewrite(_annotation_text(returns.slice))
+        return f' -> AbstractContextManager[EventInfo[{item}]]'
     if method.kind == 'asynccontextmanager':
         inner = returns
         if (
@@ -618,9 +625,22 @@ def _type_checking_imports(target: Target, naming: Naming) -> list[str]:
     """
     hidden = naming.facade_names | set(naming.aliases)
     seen: list[str] = []
-    for module_name in _source_modules(target):
-        module = importlib.import_module(module_name)
-        tree = ast.parse(inspect.getsource(module))
+    imported: set[tuple[str | None, str, str | None]] = set()
+    sources = {
+        name: ast.parse(inspect.getsource(importlib.import_module(name)))
+        for name in _source_modules(target)
+    }
+    # Copy local type aliases once, so their forward references resolve to
+    # facade classes rather than the implementation classes they wrap.
+    for tree in sources.values():
+        for node in tree.body:
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and _is_type_definition(node)
+            ):
+                hidden.add(node.target.id)
+    for module_name, tree in sources.items():
         nodes: list[ast.stmt] = []
         for node in tree.body:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -641,8 +661,12 @@ def _type_checking_imports(target: Target, naming: Naming) -> list[str]:
         for node in nodes:
             if isinstance(node, ast.ImportFrom):
                 node.names = [
-                    alias for alias in node.names if (alias.asname or alias.name) not in hidden
+                    alias
+                    for alias in node.names
+                    if (alias.asname or alias.name) not in hidden
+                    and (node.module, alias.name, alias.asname) not in imported
                 ]
+                imported.update((node.module, alias.name, alias.asname) for alias in node.names)
                 if not node.names:
                     continue
             text = ast.unparse(node)
